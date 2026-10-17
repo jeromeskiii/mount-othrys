@@ -51,8 +51,11 @@ program
       const workflowResult = await runner.run(message, { rootDir: config.rootDir, workdir, verifyTarget: opts.verify })
       if (opts.json) {
         console.log(JSON.stringify(workflowResult, null, 2))
-      } else {
+      } else if (workflowResult.verification.passed) {
         console.log(`\n${workflowResult.output}`)
+      } else {
+        // Failures, including worker stderr summaries, belong on stderr (D-4).
+        console.error(`\n${workflowResult.output}`)
       }
       process.exit(workflowResult.verification.passed ? 0 : 1)
     }
@@ -150,11 +153,14 @@ program
       console.log(JSON.stringify(result, null, 2))
     } else {
       console.log(`  Classification: ${result.mode} (${result.metadata.reason ?? 'routed'})`)
-      console.log(`\n${result.output}`)
-      if (!result.verification.passed) {
-        console.log('\nVerification failures:')
+      if (result.verification.passed) {
+        console.log(`\n${result.output}`)
+      } else {
+        // Failures, including worker stderr summaries, belong on stderr (D-4).
+        console.error(`\n${result.output}`)
+        console.error('\nVerification failures:')
         for (const check of result.verification.checks.filter(c => !c.passed)) {
-          console.log(`  ✗ ${check.name}: ${check.detail}`)
+          console.error(`  ✗ ${check.name}: ${check.detail}`)
         }
       }
     }

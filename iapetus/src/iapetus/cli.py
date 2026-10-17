@@ -343,6 +343,9 @@ def main() -> None:
     except RuntimeError as e:
         _print({"error": str(e)}, as_json=args.json)
         sys.exit(2)
+    except Exception as e:  # unexpected failures: one clean line, never a raw traceback (D-4)
+        _print({"error": f"{type(e).__name__}: {e}"}, as_json=args.json)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

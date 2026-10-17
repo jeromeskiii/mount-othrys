@@ -317,7 +317,11 @@ def main() -> None:
     c.set_defaults(func=cmd_campaigns)
 
     args = p.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except Exception as e:  # unexpected failures: one clean line, never a raw traceback (D-4)
+        print(f"Error: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

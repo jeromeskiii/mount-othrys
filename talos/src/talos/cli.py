@@ -321,7 +321,11 @@ def main() -> None:
     s.set_defaults(func=lambda args: _print(route_request(args.message).__dict__, as_json=args.json))
 
     args = p.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except Exception as e:  # unexpected failures: one clean line, never a raw traceback (D-4)
+        print(f"Error: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

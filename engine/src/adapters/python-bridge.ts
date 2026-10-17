@@ -160,10 +160,10 @@ export async function spawnPythonTitan(
         }
 
         resolveResult({
-          output: (stdout || stderr || `Titan exited with code ${exitCode}`).trim(),
+          output: stdout.trim() || `Titan failed (exit code ${exitCode})`,
           metadata: { mode: titan.mode, exitCode, stderr: stderr.trim() },
           passed: false,
-          checks: [{ name: 'spawn', passed: false, detail: stderr.trim() || `Exit code ${exitCode}` }],
+          checks: [{ name: 'spawn', passed: false, detail: summarizeFailure(stderr, exitCode) }],
         })
         return
       }
@@ -221,6 +221,24 @@ export async function spawnPythonTitan(
       })
     })
   })
+}
+
+/**
+ * One diagnostic line for a failed worker (D-4).
+ *
+ * A Python worker's stderr is often a full traceback, and the engine used to
+ * forward it verbatim as the run's `output` — putting raw tracebacks on the
+ * CLI's stdout. The full text stays in `metadata.stderr`; this surfaces only
+ * its last meaningful line (the exit code when stderr is empty).
+ */
+export function summarizeFailure(stderr: string, exitCode: number): string {
+  const lines = stderr
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+  const last = lines[lines.length - 1]
+  if (!last) return `Exit code ${exitCode}`
+  return last.length > 300 ? `${last.slice(0, 297)}...` : last
 }
 
 function parsedWorkflowStatus(output: string): 'intermediate' | undefined {
