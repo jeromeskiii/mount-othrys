@@ -15,7 +15,7 @@ Needs Node 22+ and Python 3.11+. The script `cd`s back to the repo root after ev
 
 ## How agents invoke it
 
-CLI: `bin/mount-othrys` (or `npx tsx engine/src/cli.ts` from `engine/`).
+CLI: `bin/mount-othrys`, a shell wrapper around the built `engine/dist/cli.js` — run `bash setup.sh` (or `cd engine && npm run build`) first so `dist/` exists.
 
 ```bash
 ./bin/mount-othrys help
@@ -61,3 +61,4 @@ cd engine && npm test
 - Directory names are lowercase (`coeus/`, not `Coeus/`).
 - `ask` / `--execute` need the Titan venv at `<titan>/.venv/bin/python`.
 - Target-project build, test, and lint scripts run only when `--verify` is supplied.
+- npm installs in the TypeScript packages always pass `--include=dev`: this machine sets `NODE_ENV=production`, which npm maps to `omit=dev`, and would otherwise strip `typescript`/`vitest` and break the gate.
