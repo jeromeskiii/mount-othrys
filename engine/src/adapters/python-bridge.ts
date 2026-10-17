@@ -174,6 +174,7 @@ export async function spawnPythonTitan(
           output: stderr.trim() || 'No output from Titan',
           metadata: { mode: titan.mode, exitCode: 0, stderr: stderr.trim() },
           passed: true,
+          status: 'completed',
           checks: [],
         })
         return
@@ -182,11 +183,16 @@ export async function spawnPythonTitan(
       try {
         const parsed = JSON.parse(output)
         if (parsed && typeof parsed === 'object' && 'output' in parsed) {
+          const nestedOutput = typeof parsed.output === 'string' ? parsed.output : undefined
+          const intermediate = nestedOutput ? parsedWorkflowStatus(nestedOutput) : undefined
           resolveResult({
             output: parsed.output ?? String(output),
             metadata: parsed.metadata ?? { mode: titan.mode },
-            passed: parsed.passed ?? true,
-            checks: parsed.checks ?? [],
+            passed: intermediate ? false : (parsed.passed ?? true),
+            status: parsed.status ?? intermediate ?? (parsed.passed === false ? 'failed' : 'completed'),
+            checks: intermediate
+              ? [{ name: 'workflow', passed: false, detail: 'Titan returned an intermediate workflow state' }]
+              : (parsed.checks ?? []),
           })
           return
         }
@@ -194,12 +200,34 @@ export async function spawnPythonTitan(
         // Not JSON — return raw output
       }
 
+      if (typeof parsedWorkflowStatus(output) === 'string') {
+        const status = parsedWorkflowStatus(output)
+        resolveResult({
+          output,
+          metadata: { mode: titan.mode, exitCode: 0 },
+          passed: false,
+          status,
+          checks: [{ name: 'workflow', passed: false, detail: 'Titan returned an intermediate workflow state' }],
+        })
+        return
+      }
+
       resolveResult({
         output,
         metadata: { mode: titan.mode, exitCode: 0 },
         passed: true,
+        status: 'completed',
         checks: [],
       })
     })
   })
+}
+
+function parsedWorkflowStatus(output: string): 'intermediate' | undefined {
+  try {
+    const parsed = JSON.parse(output) as { phase?: string; draft?: string }
+    return parsed.phase === 'inquiry' && typeof parsed.draft === 'string' ? 'intermediate' : undefined
+  } catch {
+    return undefined
+  }
 }

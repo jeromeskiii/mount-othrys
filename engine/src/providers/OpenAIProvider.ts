@@ -29,6 +29,9 @@ export class OpenAIProvider implements LLMProvider {
   }
 
   async complete(request: LLMRequest): Promise<LLMResponse> {
+    if (!this.apiKey.trim()) {
+      throw new Error('OPENAI_API_KEY is required for the OpenAI provider')
+    }
     const model = request.model ?? this.defaultModel
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',

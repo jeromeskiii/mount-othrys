@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ModeEngine } from '../src/engine/ModeEngine'
 import { EventBus } from '../src/engine/EventBus'
@@ -70,5 +73,62 @@ describe('ModeEngine', () => {
 
     const result = await engine.run('anything', { titanOverride: 'talos' })
     expect(result.mode).toBe(TitanMode.TALOS)
+  })
+
+  it('does not report an intermediate adapter result as completed', async () => {
+    const adapter: TitanAdapter = {
+      name: 'Drafting Coeus',
+      mode: TitanMode.COEUS,
+      async execute(): Promise<TitanOutput> {
+        return {
+          output: '{"phase":"inquiry","draft":"/tmp/draft.md"}',
+          metadata: { draft: true },
+          passed: false,
+          status: 'intermediate',
+          checks: [{ name: 'workflow', passed: false, detail: 'draft pending answers' }],
+        }
+      },
+    }
+    const engine = new ModeEngine({
+      adapters: new Map([[TitanMode.COEUS, adapter]]),
+      rootDir: process.cwd(),
+    })
+
+    const result = await engine.run('plan this feature')
+
+    expect(result.status).toBe('intermediate')
+    expect(result.verification.passed).toBe(false)
+  })
+
+  it('does not execute target verification scripts unless explicitly requested', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-verify-'))
+    const marker = join(workdir, 'verification-ran.txt')
+    await writeFile(
+      join(workdir, 'package.json'),
+      JSON.stringify({ scripts: { test: `node -e "require('node:fs').writeFileSync('${marker}', 'ran')"` } }),
+    )
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+    const result = await engine.run('hello', { workdir })
+
+    expect(result.verification.passed).toBe(true)
+    await expect(readFile(marker, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('executes target verification scripts only when explicitly requested', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-verify-'))
+    const marker = join(workdir, 'verification-ran.txt')
+    await writeFile(
+      join(workdir, 'package.json'),
+      JSON.stringify({ scripts: { test: `node -e "require('node:fs').writeFileSync('${marker}', 'ran')"` } }),
+    )
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+    const result = await engine.run('hello', { workdir, verifyTarget: true })
+
+    expect(result.verification.passed).toBe(true)
+    await expect(readFile(marker, 'utf8')).resolves.toBe('ran')
   })
 })

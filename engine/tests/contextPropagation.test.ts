@@ -140,4 +140,21 @@ describe('engine context propagation (MF-1)', () => {
       systemPrompt: 'You are Talos of Mount Othrys.',
     })
   })
+
+  it('marks a draft-only Python response as intermediate', async () => {
+    const script = join(sandbox, 'draft-response.sh')
+    writeFileSync(
+      script,
+      `#!/bin/sh\nprintf '%s' '{"output":"{\\"phase\\":\\"inquiry\\",\\"draft\\":\\"/tmp/draft.md\\"}","passed":true}'\n`,
+      'utf8',
+    )
+    chmodSync(script, 0o755)
+
+    const titan: TitanConfig = { ...TITAN_REGISTRY.coeus, pythonBinary: script }
+    const result = await spawnPythonTitan(titan, { ...routed, workdir: sandbox }, '/repo', {}, {})
+
+    expect(result.status).toBe('intermediate')
+    expect(result.passed).toBe(false)
+    expect(result.checks[0]?.name).toBe('workflow')
+  })
 })

@@ -12,6 +12,7 @@ export interface TitanOutput {
   metadata: Record<string, unknown>
   passed: boolean
   checks: VerificationResult['checks']
+  status?: 'completed' | 'intermediate' | 'failed'
 }
 
 export interface TitanAdapter {

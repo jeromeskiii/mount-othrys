@@ -6,6 +6,7 @@ import { runVerifications } from './verifier.js'
 
 export interface WorkflowRunnerOptions {
   workdir?: string
+  verifyTarget?: boolean
   session?: string
   titanOverride?: string
   apiKeys?: Record<string, string>
@@ -17,13 +18,11 @@ export interface WorkflowRunnerOptions {
 
 export class WorkflowRunner {
   private adapters: Map<string, TitanAdapter>
-  private rootDir: string
   private router: Router
   private eventBus?: EventBus
 
   constructor(adapters: Map<string, TitanAdapter>, options: WorkflowRunnerOptions) {
     this.adapters = adapters
-    this.rootDir = options.rootDir
     this.router = options.router ?? new Router()
     this.eventBus = options.eventBus
   }
@@ -47,6 +46,7 @@ export class WorkflowRunner {
         phase: WorkflowPhase.ROUTE,
         output: `No adapter found for mode: ${routeResult.mode}`,
         metadata: { reason: routeResult.reason, error: 'missing_adapter' },
+        status: 'failed',
         verification: {
           passed: false,
           checks: [{ name: 'adapter', passed: false, detail: `No adapter for ${routeResult.mode}` }],
@@ -69,7 +69,7 @@ export class WorkflowRunner {
     this.eventBus?.emit('phase:complete', { phase, mode: routeResult.mode, output: result.output })
 
     let verification = { passed: result.passed, checks: result.checks }
-    if (routeResult.config.requiresVerification && options.workdir) {
+    if (options.verifyTarget && options.workdir) {
       this.eventBus?.emit('verification:start', { mode: routeResult.mode })
       const envChecks = await runVerifications({ workdir: options.workdir })
       // Merge instead of replace: environment checks must not mask a failed
@@ -87,6 +87,7 @@ export class WorkflowRunner {
       output: result.output,
       metadata: { ...result.metadata, reason: routeResult.reason },
       verification,
+      status: result.status ?? (verification.passed ? 'completed' : 'failed'),
     }
 
     this.eventBus?.emit('workflow:complete', { result: workflowResult })

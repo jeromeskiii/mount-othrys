@@ -1,0 +1,39 @@
+import { describe, expect, it, vi } from 'vitest'
+import { OpenAIProvider } from '../src/providers/OpenAIProvider'
+
+describe('OpenAIProvider configuration', () => {
+  it('rejects a missing API key before making a request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(new OpenAIProvider({ apiKey: '   ' }).complete({ messages: [] })).rejects.toThrow(
+      'OPENAI_API_KEY is required',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('sends a configured request and parses the response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        model: 'test-model',
+        choices: [{ message: { content: 'ok' } }],
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await new OpenAIProvider({ apiKey: 'test-key', baseUrl: 'https://example.test' }).complete({
+      messages: [{ role: 'user', content: 'hello' }],
+    })
+
+    expect(result.content).toBe('ok')
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://example.test/chat/completions',
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: 'Bearer test-key' }),
+      }),
+    )
+    vi.unstubAllGlobals()
+  })
+})
