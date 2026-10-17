@@ -27,6 +27,11 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
+# Agent runtime state (not deliverables)
+.sisyphus/
+.architect/
+/Icon[[:cntrl:]]
+
 # Testing
 .pytest_cache/
 coverage/
