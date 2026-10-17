@@ -1,0 +1,105 @@
+==========================================
+ Mount Othrys: Verification 
+==========================================
+
+[1/6] TypeScript Builds...
+
+> @mount-othrys/engine@0.1.0 build
+> tsc && tsc --emitDeclarationOnly && node scripts/sync-routing-table.mjs
+
+[sync-routing-table] copied /Users/ohmskiii/mount-othrys/othrys/src/othrys/routing.table.json -> /Users/ohmskiii/mount-othrys/engine/dist/routing/routing.table.json
+
+> @mount-othrys/themis@1.0.0 build
+> tsc && tsc --emitDeclarationOnly
+
+
+> @mount-othrys/heracles@1.0.0 build
+> tsc && tsc --emitDeclarationOnly
+
+✓ TypeScript builds passed!
+
+[2/6] TypeScript Type Checks...
+✓ TypeScript type checking passed!
+
+[3/6] Python Type Checks (mypy, repo aggregate)...
+Success: no issues found in 54 source files
+✓ Python type checking passed!
+
+[4/6] Python Type Checks (mypy, per-package strict — mirrors CI)...
+  > mypy atlas
+Success: no issues found in 11 source files
+  > mypy coeus
+Success: no issues found in 7 source files
+  > mypy iapetus
+Success: no issues found in 8 source files
+  > mypy talos
+Success: no issues found in 11 source files
+  > mypy kronos
+Success: no issues found in 9 source files
+✓ Python strict type checking passed!
+
+[5/6] TypeScript Tests (vitest)...
+
+> @mount-othrys/engine@0.1.0 test
+> vitest --run
+
+
+ RUN  v3.2.4 /Users/ohmskiii/mount-othrys/engine
+
+ ✓ tests/provider.test.ts (2 tests) 3ms
+ ✓ tests/toolGuard.test.ts (10 tests) 2ms
+ ✓ tests/router.test.ts (6 tests) 2ms
+ ✓ tests/routingTable.test.ts (9 tests) 4ms
+ ✓ tests/routingTablePackaging.test.ts (4 tests) 34ms
+ ✓ tests/cliWrapperPackaging.test.ts (3 tests) 47ms
+ ✓ tests/engine.test.ts (6 tests) 126ms
+ ✓ tests/contextPropagation.test.ts (11 tests) 208ms
+
+ Test Files  8 passed (8)
+      Tests  51 passed (51)
+   Start at  04:10:19
+   Duration  424ms (transform 190ms, setup 0ms, collect 418ms, tests 426ms, environment 1ms, prepare 278ms)
+
+
+> @mount-othrys/themis@1.0.0 test
+> vitest --run
+
+
+ RUN  v3.2.7 /Users/ohmskiii/mount-othrys/themis
+
+ ✓ src/index.test.ts (15 tests) 2ms
+
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+   Start at  04:10:20
+   Duration  165ms (transform 21ms, setup 0ms, collect 17ms, tests 2ms, environment 0ms, prepare 39ms)
+
+
+> @mount-othrys/heracles@1.0.0 test
+> vitest --run
+
+
+ RUN  v3.2.7 /Users/ohmskiii/mount-othrys/heracles
+
+ ✓ src/heracles/index.test.ts (10 tests) 2ms
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  04:10:20
+   Duration  164ms (transform 20ms, setup 0ms, collect 17ms, tests 2ms, environment 0ms, prepare 38ms)
+
+✓ TypeScript tests passed!
+
+[6/6] Python Tests (pytest)...
+........................................................................ [ 66%]
+....................................                                     [100%]
+108 passed in 0.51s
+✓ Python tests passed!
+
+==========================================
+ ALL CHECKS PASSED ✓
+==========================================
+Covered: TypeScript builds + typecheck + tests (engine, themis, heracles);
+         Python typecheck (aggregate + per-package strict) + tests.
+Not covered: end-to-end agent runs (these need ANTHROPIC_API_KEY);
+             behaviour outside macOS/Linux; see docs/REMEDIATION.md.

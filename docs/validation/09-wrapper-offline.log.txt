@@ -1,0 +1,15 @@
+=== P0-1 offline before/after: does the CLI need the npm registry? ===
+Conditions: fresh empty npm cache + npm_config_offline=true (no network permitted).
+Wrapper 'before' = git show HEAD:bin/mount-othrys (pre-fix).
+Wrapper 'after'  = current bin/mount-othrys (remediated).
+
+--- BEFORE (pre-fix), empty cache + offline ---
+npm error code ENOTCACHED
+npm error request to https://registry.npmjs.org/tsx failed: cache mode is 'only-if-cached' but no cached response is available.
+npm error A complete log of this run can be found in: /private/tmp/commandcode-501/-Users-ohmskiii/***/scratchpad/empty-cache2/_logs/2026-10-17T11_12_55_746Z-debug-0.log
+before_exit=1
+
+--- AFTER (remediated), same conditions ---
+  → coeus (planner)
+    Reason: Trigger match: /plan this/i → coeus
+after_exit=0

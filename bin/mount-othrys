@@ -75,8 +75,20 @@ show_status() {
 
 run_engine() {
     local invoked_from="$PWD"
+    local engine_cli="$ENGINE_DIR/dist/cli.js"
+
+    # Run the entry point engine/package.json declares as its bin, rather than
+    # the TS source through a transpiler this repository does not declare or
+    # vendor (that resolved only from a global / npx-cache install).
+    if [ ! -f "$engine_cli" ]; then
+        echo "Error: TypeScript engine is not built ($engine_cli missing)."
+        echo "Build it with: (cd \"$ENGINE_DIR\" && npm run build)"
+        echo "Or run the full setup: bash \"$MOUNT_OTHRYS_ROOT/setup.sh\""
+        exit 1
+    fi
+
     cd "$ENGINE_DIR"
-    OTHRYS_INVOKED_FROM="$invoked_from" exec npx tsx src/cli.ts "$@"
+    OTHRYS_INVOKED_FROM="$invoked_from" exec node "$engine_cli" "$@"
 }
 
 run_python_titan() {

@@ -1,9 +1,10 @@
 # Validation evidence archive
 
-Raw artifacts behind the two remediation passes. These are **evidence, not tests** — nothing here
+Raw artifacts behind the three remediation passes. These are **evidence, not tests** — nothing here
 runs in CI, and no test imports these files. They exist so a later reader can check the claims in
-[`../REMEDIATION-REPORT.md`](../REMEDIATION-REPORT.md) without re-deriving them, and so the two
-non-obvious verification harnesses survive.
+[`../REMEDIATION-REPORT.md`](../REMEDIATION-REPORT.md) and
+[`2026-10-17-local-p0-remediation.md`](2026-10-17-local-p0-remediation.md) without re-deriving them,
+and so the two non-obvious verification harnesses survive.
 
 > **Note on extensions:** these are plain text. They are named `*.log.txt` rather than `*.log`
 > because `.gitignore` ignores `*.log` globally — a `*.log` archive would have been silently dropped
@@ -19,6 +20,9 @@ non-obvious verification harnesses survive.
 | `04-check-all.before-g2.log.txt` | **Evidence of the G-2 defect.** The old 4-step gate exited 0 with a "Production Verification" banner while 5 of 9 CI jobs were red. | `./check-all.sh` in pass 2, before the fix |
 | `05-ci.pr-1.log.txt` | **Baseline.** PR #1's CI failed (5 of 9 jobs red). | `gh run` polls of run `38678703780` |
 | `06-ci.pr-2.log.txt` | **Result.** All 9 jobs green for PR #2, then green again on the post-merge `main` push. | `gh run view` job conclusions, runs `38680356868` / `38680480430` |
+| `07-check-all.build-gate.log.txt` | The gate with P0-2 applied: builds are now step 1 of 6 and the banner reports them as covered. 51 + 15 + 10 TS tests, 108 Python tests. | `./check-all.sh`, exit 0 |
+| `08-make-check.build-gate.log.txt` | `make check` with P0-2 applied — `check: build typecheck test`, so both gates build. | `make check`, exit 0 |
+| `09-wrapper-offline.log.txt` | **Evidence for P0-1.** The pre-fix wrapper fails offline against the registry (`ENOTCACHED`); the remediated wrapper succeeds under the same empty cache. | Sandbox run with `npm_config_offline=true` |
 | `verify-context-e2e.mjs` | Drives the MF-1 envelope through the **real** runner chain (`ModeEngine → WorkflowRunner → PythonTitanAdapter → spawn → child process`), not `buildTitanInvocation` in isolation. | Pass-2 verification |
 | `verify-routing-cross-language.py` | Generates messages from every pattern in the routing table plus decoys and diffs the TypeScript router against the Python matcher decision-for-decision (~320 messages, 0 mismatches). | Pass-2 verification |
 | `verify-remediation.sh` | Pass-1 verification of MF-1/MF-2 against the curated 23-example corpus. | Pass-1 verification |
@@ -41,7 +45,9 @@ python3 docs/validation/verify-routing-cross-language.py
 bash docs/validation/verify-remediation.sh
 ```
 
-Both need `cd engine && npm run build` beforehand, since they import `engine/dist/index.js`.
+Both read `engine/dist/index.js`, so a build must precede them. `./check-all.sh` and `make check` now
+build every TypeScript package as their first step, which is what keeps that `dist/` from silently
+falling behind `src/`.
 
 ## Known limits of this evidence
 

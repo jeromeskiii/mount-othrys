@@ -1,0 +1,87 @@
+cd engine && npm run build
+
+> @mount-othrys/engine@0.1.0 build
+> tsc && tsc --emitDeclarationOnly && node scripts/sync-routing-table.mjs
+
+[sync-routing-table] copied /Users/ohmskiii/mount-othrys/othrys/src/othrys/routing.table.json -> /Users/ohmskiii/mount-othrys/engine/dist/routing/routing.table.json
+cd themis && npm run build
+
+> @mount-othrys/themis@1.0.0 build
+> tsc && tsc --emitDeclarationOnly
+
+cd heracles && npm run build
+
+> @mount-othrys/heracles@1.0.0 build
+> tsc && tsc --emitDeclarationOnly
+
+cd engine && npx tsc --noEmit
+cd themis && npx tsc --noEmit
+cd heracles && npx tsc --noEmit
+PYTHONPATH=othrys/src:atlas/src:coeus/src:iapetus/src:talos/src:kronos/src python3 -m mypy othrys/src atlas/src coeus/src iapetus/src talos/src kronos/src
+Success: no issues found in 54 source files
+  mypy (strict) atlas
+Success: no issues found in 11 source files
+  mypy (strict) coeus
+Success: no issues found in 7 source files
+  mypy (strict) iapetus
+Success: no issues found in 8 source files
+  mypy (strict) talos
+Success: no issues found in 11 source files
+  mypy (strict) kronos
+Success: no issues found in 9 source files
+cd engine && npm test -- --run
+
+> @mount-othrys/engine@0.1.0 test
+> vitest --run
+
+
+ RUN  v3.2.4 /Users/ohmskiii/mount-othrys/engine
+
+ ✓ tests/provider.test.ts (2 tests) 3ms
+ ✓ tests/toolGuard.test.ts (10 tests) 2ms
+ ✓ tests/router.test.ts (6 tests) 2ms
+ ✓ tests/routingTable.test.ts (9 tests) 5ms
+ ✓ tests/routingTablePackaging.test.ts (4 tests) 31ms
+ ✓ tests/cliWrapperPackaging.test.ts (3 tests) 135ms
+ ✓ tests/contextPropagation.test.ts (11 tests) 136ms
+ ✓ tests/engine.test.ts (6 tests) 126ms
+
+ Test Files  8 passed (8)
+      Tests  51 passed (51)
+   Start at  04:11:03
+   Duration  357ms (transform 190ms, setup 0ms, collect 446ms, tests 440ms, environment 1ms, prepare 312ms)
+
+cd themis && npm test -- --run
+
+> @mount-othrys/themis@1.0.0 test
+> vitest --run
+
+
+ RUN  v3.2.7 /Users/ohmskiii/mount-othrys/themis
+
+ ✓ src/index.test.ts (15 tests) 2ms
+
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+   Start at  04:11:04
+   Duration  163ms (transform 21ms, setup 0ms, collect 18ms, tests 2ms, environment 0ms, prepare 38ms)
+
+cd heracles && npm test -- --run
+
+> @mount-othrys/heracles@1.0.0 test
+> vitest --run
+
+
+ RUN  v3.2.7 /Users/ohmskiii/mount-othrys/heracles
+
+ ✓ src/heracles/index.test.ts (10 tests) 2ms
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  04:11:05
+   Duration  167ms (transform 22ms, setup 0ms, collect 17ms, tests 2ms, environment 0ms, prepare 36ms)
+
+PYTHONPATH=othrys/src:atlas/src:coeus/src:iapetus/src:talos/src:kronos/src python3 -m pytest -q othrys/tests atlas/tests coeus/tests iapetus/tests talos/tests kronos/tests
+........................................................................ [ 66%]
+....................................                                     [100%]
+108 passed in 0.50s

@@ -43,7 +43,9 @@ test-py:
 
 test: test-ts test-py
 
-check: typecheck test
+# Builds are part of the gate: CI ran them, the local target did not, so a
+# build break (or a dist/ that no longer matches src/) went unnoticed locally.
+check: build typecheck test
 
 clean:
 	cd engine && npm run clean || true
