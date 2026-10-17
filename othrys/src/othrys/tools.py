@@ -5,10 +5,12 @@ import shlex
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 
 MAX_OUTPUT_CHARS = 16_000
 DEFAULT_TIMEOUT = 120
+ALL_TOOLS: Final = frozenset({"bash", "read", "write", "edit", "list_dir"})
 
 _ALLOWED_ENV_VARS = frozenset({
     "PATH", "HOME", "LANG", "LC_ALL", "SHELL", "USER", "LOGNAME",
@@ -20,6 +22,7 @@ _ALLOWED_ENV_VARS = frozenset({
 class ToolContext:
     workdir: Path
     timeout: int = DEFAULT_TIMEOUT
+    allowed_tools: frozenset[str] = ALL_TOOLS
 
 
 def _truncate(s: str, limit: int = MAX_OUTPUT_CHARS) -> str:
@@ -50,8 +53,9 @@ def _safe_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k in _ALLOWED_ENV_VARS}
 
 
-def tool_specs() -> list[dict]:
-    return [
+def tool_specs(ctx: ToolContext | None = None) -> list[dict]:
+    allowed_tools = ctx.allowed_tools if ctx is not None else ALL_TOOLS
+    specs = [
         {
             "name": "bash",
             "description": (
@@ -118,11 +122,16 @@ def tool_specs() -> list[dict]:
             },
         },
     ]
+    return [spec for spec in specs if spec["name"] in allowed_tools]
 
 
 def make_dispatcher(ctx: ToolContext):
     def dispatch(name: str, args: dict) -> tuple[str, bool]:
         try:
+            if name not in ALL_TOOLS:
+                return f"Unknown tool: {name}", True
+            if name not in ctx.allowed_tools:
+                return f"Refused: tool not permitted: {name}", True
             if name == "bash":
                 return _run_bash(ctx, args)
             if name == "read":

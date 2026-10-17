@@ -8,6 +8,8 @@ from atlas.boulder import (
     TaskStatus,
     Verification,
 )
+from atlas.tools import make_dispatcher, tool_specs
+from othrys import ToolContext
 
 
 def test_boulder_lifecycle(tmp_path: Path) -> None:
@@ -89,3 +91,14 @@ def test_list_all(tmp_path: Path) -> None:
         store.save(Boulder(name=n, plan_path="p", tasks=[Task(id="t", phase="P1", title="T", description="", deliverable="", steps=[])]))
     names = [b.name for b in store.list_all()]
     assert names == ["a", "b", "c"]
+
+
+def test_atlas_model_tools_are_read_only(tmp_path: Path) -> None:
+    ctx = ToolContext(workdir=tmp_path)
+
+    assert {spec["name"] for spec in tool_specs(ctx)} == {"read", "list_dir"}
+    output, is_error = make_dispatcher(ctx)("write", {"path": "blocked.txt", "content": "no"})
+
+    assert is_error
+    assert output == "Refused: tool not permitted: write"
+    assert not (tmp_path / "blocked.txt").exists()

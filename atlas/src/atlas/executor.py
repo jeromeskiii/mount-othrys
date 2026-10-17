@@ -82,7 +82,7 @@ def execute_task(
     result = llm.run_agent(
         system=SUBAGENT_SYSTEM,
         user_prompt=prompt,
-        tools=tool_specs(),
+        tools=tool_specs(ctx),
         tool_dispatch=dispatch,
         on_event=_log,
     )

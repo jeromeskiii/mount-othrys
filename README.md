@@ -1,7 +1,6 @@
 # Mount Othrys — Unified Titan Intelligence
 
-**Source:** oh-my-opencode  
-**Commit:** 043b1a33 (dev branch)
+**Source:** oh-my-opencode
 
 ## Overview
 
@@ -135,7 +134,7 @@ Weights exist so a specific intent always outranks a generic one — the generic
 | "Implement this complex work" | Iapetus                  |
 | "Do this task"                | Talos                    |
 | "FINISH THIS NOW"             | Heracles                 |
-| "Complex multi-disciplinary"  | Coordinator              |
+| "Complex multi-disciplinary"  | Kronos                   |
 | "Unsure"                      | Talos (default)          |
 
 Every row above is asserted by `engine/tests/routingTable.test.ts`, which parses this table
@@ -154,13 +153,13 @@ golden corpus is re-run against the Python matcher in `othrys/tests/test_routing
 
 | Titan       | Allowed                          | Blocked                  |
 |-------------|----------------------------------|--------------------------|
-| **Atlas**   | read, lsp_diagnostics, delegate  | write                    |
-| **Coeus**   | read, write planning files       | code modification        |
+| **Atlas**   | read, list_dir                   | bash, write, edit        |
+| **Coeus**   | planning state management         | code modification        |
 | **Themis**  | read, question                   | write, edit              |
 | **Iapetus** | Full access                      | —                        |
 | **Talos**   | Full access                      | —                        |
 | **Heracles**| Full + parallel agents           | —                        |
-| **Coordinator** | All except write/edit code   | write code, edit code    |
+| **Kronos**  | Full access                      | —                        |
 
 ## File Structure
 ```
@@ -197,8 +196,11 @@ mount-othrys/
 # List available Titans
 ./bin/mount-othrys titan --list
 
-# Run a Titan with a goal
+# Run a Titan with a goal. This does not run commands in the target project.
 ./bin/mount-othrys run --titan talos --prompt "Inspect project structure"
+
+# Explicitly opt in before target project build, test, or lint scripts can run.
+./bin/mount-othrys ask --verify "fix the auth bug" --workdir <project>
 ```
 
 ### Quality Assurance & Testing

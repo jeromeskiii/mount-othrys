@@ -46,6 +46,17 @@ def test_tool_specs():
     assert "list_dir" in names
 
 
+def test_tool_specs_and_dispatcher_enforce_allowed_tools(tmp_path: Path):
+    ctx = ToolContext(workdir=tmp_path, allowed_tools=frozenset({"read", "list_dir"}))
+
+    assert {spec["name"] for spec in tool_specs(ctx)} == {"read", "list_dir"}
+    output, is_error = make_dispatcher(ctx)("write", {"path": "blocked.txt", "content": "no"})
+
+    assert is_error
+    assert output == "Refused: tool not permitted: write"
+    assert not (tmp_path / "blocked.txt").exists()
+
+
 def test_tool_dispatcher(tmp_path: Path):
     ctx = ToolContext(workdir=tmp_path)
     dispatch = make_dispatcher(ctx)

@@ -62,12 +62,19 @@ export const LEGACY_ALIASES: Record<string, string> = {
   coordinator: 'kronos',
 }
 
+export class UnknownTitanError extends Error {
+  constructor(name: string, available: readonly string[]) {
+    super(`Unknown Titan: ${name}. Available: ${available.join(', ')}`)
+    this.name = 'UnknownTitanError'
+  }
+}
+
 export function getTitan(name: string, registry: Record<string, TitanConfig> = TITAN_REGISTRY): TitanConfig {
   const key = name.toLowerCase().trim()
   const resolved = LEGACY_ALIASES[key] ?? key
   const config = registry[resolved]
   if (!config) {
-    throw new Error(`Unknown Titan: ${name}. Available: ${Object.keys(registry).join(', ')}`)
+    throw new UnknownTitanError(name, Object.keys(registry))
   }
   return config
 }

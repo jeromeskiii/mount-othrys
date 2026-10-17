@@ -2,9 +2,9 @@
 
 import { resolve } from 'node:path'
 import { Command } from 'commander'
-import { TITAN_REGISTRY, getTitan, listTitans } from './modes/registry.js'
+import { TITAN_REGISTRY, UnknownTitanError, getTitan, listTitans } from './modes/registry.js'
 import { TitanMode } from './modes/types.js'
-import { route, routeExplicit } from './router.js'
+import { route } from './router.js'
 import { WorkflowRunner } from './workflow/runner.js'
 import { PythonTitanAdapter } from './adapters/python-adapter.js'
 import { ThemisAdapter } from './adapters/themis-adapter.js'
@@ -26,7 +26,8 @@ program
   .option('--json', 'output as JSON')
   .option('--execute', 'also execute the routed command')
   .option('--workdir <dir>', 'working directory', '.')
-  .action(async (message: string, opts: { json?: boolean; execute?: boolean; workdir?: string }) => {
+  .option('--verify', 'run target project build, test, and lint scripts after execution')
+  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; workdir?: string }) => {
     const result = route(message)
     if (opts.json) {
       console.log(JSON.stringify({
@@ -47,7 +48,7 @@ program
       const venvs = resolveVenvs(config.rootDir)
       const adapters = buildAdapters(config, venvs)
       const runner = new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir })
-      const workflowResult = await runner.run(message, { rootDir: config.rootDir, workdir })
+      const workflowResult = await runner.run(message, { rootDir: config.rootDir, workdir, verifyTarget: opts.verify })
       if (opts.json) {
         console.log(JSON.stringify(workflowResult, null, 2))
       } else {
@@ -86,7 +87,13 @@ program
       return
     }
 
-    const titan = getTitan(name)
+    let titan
+    try {
+      titan = getTitan(name)
+    } catch (error) {
+      if (reportUnknownTitan(error)) return
+      throw error
+    }
     if (opts.json) {
       console.log(JSON.stringify({
         name: titan.name.toLowerCase(),
@@ -115,8 +122,17 @@ program
   .argument('<message>', 'natural-language request')
   .option('--titan <mode>', 'override: force specific Titan mode')
   .option('--workdir <dir>', 'working directory', '.')
+  .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--json', 'output as JSON')
-  .action(async (message: string, opts: { titan?: string; workdir?: string; json?: boolean }) => {
+  .action(async (message: string, opts: { titan?: string; verify?: boolean; workdir?: string; json?: boolean }) => {
+    if (opts.titan) {
+      try {
+        getTitan(opts.titan)
+      } catch (error) {
+        if (reportUnknownTitan(error)) return
+        throw error
+      }
+    }
     const workdir = resolveWorkdir(opts.workdir)
     const config = loadConfig()
     const venvs = resolveVenvs(config.rootDir)
@@ -127,6 +143,7 @@ program
       rootDir: config.rootDir,
       workdir,
       titanOverride: opts.titan,
+      verifyTarget: opts.verify,
     })
 
     if (opts.json) {
@@ -147,31 +164,20 @@ program
 
 program
   .command('config')
-  .description('View or edit engine configuration')
+  .description('View engine configuration')
   .option('--json', 'output as JSON')
-  .option('--set-model <model>', 'set default model')
-  .option('--set-api-key <key>', 'set API key')
-  .action((opts: { json?: boolean; setModel?: string; setApiKey?: string }) => {
+  .action((opts: { json?: boolean }) => {
     const config = loadConfig()
-    if (opts.setModel) config.defaultModel = opts.setModel
-    if (opts.setApiKey) config.apiKeys['default'] = opts.setApiKey
+    const venvs = resolveVenvs(config.rootDir)
 
     if (opts.json) {
       console.log(JSON.stringify({
-        defaultModel: config.defaultModel,
-        apiKeys: Object.keys(config.apiKeys).length ? '***configured***' : '(none)',
-        thinkingBudget: config.thinkingBudget,
-        maxTokens: config.maxTokens,
-        timeout: config.timeout,
         rootDir: config.rootDir,
+        pythonVenvs: Object.keys(venvs).sort(),
       }, null, 2))
     } else {
-      console.log(`  Model:           ${config.defaultModel}`)
-      console.log(`  API Keys:        ${Object.keys(config.apiKeys).length ? '***configured***' : '(none)'}`)
-      console.log(`  Thinking Budget:  ${config.thinkingBudget}`)
-      console.log(`  Max Tokens:       ${config.maxTokens}`)
-      console.log(`  Timeout:          ${config.timeout}`)
       console.log(`  Root Dir:         ${config.rootDir}`)
+      console.log(`  Python Titans:    ${Object.keys(venvs).sort().join(', ')}`)
     }
   })
 
@@ -187,6 +193,13 @@ program
 function resolveWorkdir(workdir?: string): string {
   const base = process.env.OTHRYS_INVOKED_FROM ?? process.cwd()
   return resolve(base, workdir ?? '.')
+}
+
+function reportUnknownTitan(error: unknown): boolean {
+  if (!(error instanceof UnknownTitanError)) return false
+  console.error(`Error: ${error.message}`)
+  process.exitCode = 2
+  return true
 }
 
 function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<string, string>): Map<string, TitanAdapter> {
@@ -206,4 +219,11 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
   return adapters
 }
 
-program.parse()
+void program.parseAsync().catch((error: unknown) => {
+  if (error instanceof Error) {
+    console.error(`Error: ${error.message}`)
+  } else {
+    console.error('Error: unexpected command failure')
+  }
+  process.exitCode = 1
+})

@@ -23,6 +23,7 @@ CLI: `bin/mount-othrys` (or `npx tsx engine/src/cli.ts` from `engine/`).
 ./bin/mount-othrys titan --list
 ./bin/mount-othrys route "plan this feature"
 ./bin/mount-othrys ask "fix the auth bug" --workdir <project>
+./bin/mount-othrys ask --verify "fix the auth bug" --workdir <project>
 ./bin/mount-othrys ask --titan themis "review this design"
 ```
 
@@ -59,3 +60,4 @@ cd engine && npm test
 - Python Titans depend on the `othrys` package. Install `othrys` first (setup.sh does this).
 - Directory names are lowercase (`coeus/`, not `Coeus/`).
 - `ask` / `--execute` need the Titan venv at `<titan>/.venv/bin/python`.
+- Target-project build, test, and lint scripts run only when `--verify` is supplied.
