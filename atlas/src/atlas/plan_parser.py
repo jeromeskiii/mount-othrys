@@ -7,7 +7,7 @@ from .boulder import Task, Verification, TaskStatus
 
 
 _PHASE_RE = re.compile(r"^###\s+Phase\s+(\d+)\s*[—\-:]\s*(.+?)\s*$", re.MULTILINE)
-_OBJECTIVE_RE = re.compile(r"^##\s+Objective\s*\n+([\s\S]*?)(?=\n##\s|\Z)", re.MULTILINE)
+_OBJECTIVE_RE = re.compile(r"^##\s+Objective\s*\n+([\s\S]*?)(?=\n##\s|\n###\s+Phase\s+\d+|\Z)", re.MULTILINE)
 _DELIVERABLE_RE = re.compile(r"^\*\*Deliverable:\*\*\s*(.+?)\s*$", re.MULTILINE)
 _STEPS_BLOCK_RE = re.compile(r"^\*\*Steps:\*\*\s*\n([\s\S]*?)(?=\n\*\*\w|\Z)", re.MULTILINE)
 _VERIF_BLOCK_RE = re.compile(r"^\*\*Verification:\*\*\s*\n([\s\S]*?)(?=\n###\s|\Z)", re.MULTILINE)
@@ -31,7 +31,13 @@ def _split_phases(text: str) -> list[tuple[int, str, str]]:
     out = []
     for i, m in enumerate(matches):
         start = m.end()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        if i + 1 < len(matches):
+            end = matches[i + 1].start()
+        else:
+            # The last phase ends at the next level-2 section, so trailing
+            # sections are not absorbed into its body (D-7).
+            trailing = re.search(r"\n##\s", text[start:])
+            end = start + trailing.start() if trailing else len(text)
         out.append((int(m.group(1)), m.group(2).strip(), text[start:end]))
     return out
 

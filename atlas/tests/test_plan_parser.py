@@ -90,3 +90,46 @@ def test_empty_plan_returns_no_tasks(tmp_path: Path) -> None:
     objective, tasks = parse_plan(plan)
     assert "TBD" in objective
     assert tasks == []
+
+
+PLAN_WITHOUT_PHASES_HEADING = """# Plan: Tighten Objective Bound
+
+## Objective
+
+Ship the bounded objective.
+
+### Phase 1 — Implement
+
+**Steps:**
+1. Change the parser
+
+**Verification:**
+- `pytest atlas/tests/test_plan_parser.py -q`
+
+**Deliverable:** A bounded objective.
+
+## Risks & Mitigations
+
+- None material.
+"""
+
+
+def test_objective_stops_at_the_first_phase_heading(tmp_path: Path) -> None:
+    plan = tmp_path / "plan.md"
+    plan.write_text(PLAN_WITHOUT_PHASES_HEADING)
+    objective, tasks = parse_plan(plan)
+
+    assert objective == "Ship the bounded objective."
+    assert "### Phase" not in objective
+    assert "**Steps:**" not in objective
+    assert len(tasks) == 1
+
+
+def test_last_phase_body_stops_at_the_next_section(tmp_path: Path) -> None:
+    plan = tmp_path / "plan.md"
+    plan.write_text(PLAN_WITHOUT_PHASES_HEADING)
+    _, tasks = parse_plan(plan)
+
+    last = tasks[-1]
+    assert all("None material" not in v.description for v in last.verifications)
+    assert all("None material" not in step for step in last.steps)
