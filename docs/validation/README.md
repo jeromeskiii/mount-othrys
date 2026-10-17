@@ -3,7 +3,8 @@
 Raw artifacts behind the three remediation passes. These are **evidence, not tests** — nothing here
 runs in CI, and no test imports these files. They exist so a later reader can check the claims in
 [`../REMEDIATION-REPORT.md`](../REMEDIATION-REPORT.md) and
-[`2026-10-17-local-p0-remediation.md`](2026-10-17-local-p0-remediation.md) without re-deriving them,
+[`2026-10-17-local-p0-remediation.md`](2026-10-17-local-p0-remediation.md) and
+[`2026-10-17-remaining-risks-closure.md`](2026-10-17-remaining-risks-closure.md) without re-deriving them,
 and so the two non-obvious verification harnesses survive.
 
 > **Note on extensions:** these are plain text. They are named `*.log.txt` rather than `*.log`
@@ -23,6 +24,7 @@ and so the two non-obvious verification harnesses survive.
 | `07-check-all.build-gate.log.txt` | The gate with P0-2 applied: builds are now step 1 of 6 and the banner reports them as covered. 51 + 15 + 10 TS tests, 108 Python tests. | `./check-all.sh`, exit 0 |
 | `08-make-check.build-gate.log.txt` | `make check` with P0-2 applied — `check: build typecheck test`, so both gates build. | `make check`, exit 0 |
 | `09-wrapper-offline.log.txt` | **Evidence for P0-1.** The pre-fix wrapper fails offline against the registry (`ENOTCACHED`); the remediated wrapper succeeds under the same empty cache. | Sandbox run with `npm_config_offline=true` |
+| `2026-10-17-remaining-risks-closure.md` | Scope, corrections and evidence for the closure pass: lockfile re-sync, build-contract test, heracles ESM entry, clean failure output, README Coordinator, state-dir ignore, plan-parser bounds. | `./check-all.sh` + `make check`, exit 0 (54 + 15 + 10 TS, 115 Python) |
 | `verify-context-e2e.mjs` | Drives the MF-1 envelope through the **real** runner chain (`ModeEngine → WorkflowRunner → PythonTitanAdapter → spawn → child process`), not `buildTitanInvocation` in isolation. | Pass-2 verification |
 | `verify-routing-cross-language.py` | Generates messages from every pattern in the routing table plus decoys and diffs the TypeScript router against the Python matcher decision-for-decision (~320 messages, 0 mismatches). | Pass-2 verification |
 | `verify-remediation.sh` | Pass-1 verification of MF-1/MF-2 against the curated 23-example corpus. | Pass-1 verification |
