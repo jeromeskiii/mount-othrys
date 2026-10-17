@@ -231,4 +231,4 @@ export function createHeraclesHook(options: HeraclesOptions = {}) {
   }
 }
 
-export type { HeraclesHook } from "./types"
+export type { HeraclesHook } from "./types.js"

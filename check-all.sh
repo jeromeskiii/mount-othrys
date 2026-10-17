@@ -32,6 +32,9 @@ echo "[1/6] TypeScript Builds..."
 (cd engine && npm run build)
 (cd themis && npm run build)
 (cd heracles && npm run build)
+# heracles/dist must be loadable by Node ESM, not merely emitted: it once
+# shipped extension-less specifiers and could not be imported at all (D-2).
+(cd heracles && node --input-type=module -e "await import('./dist/index.js')")
 # bin/mount-othrys execs engine/dist/cli.js, so a build that does not emit it
 # leaves the CLI broken even though every later step would still pass.
 [ -f engine/dist/cli.js ] || { echo "✗ engine/dist/cli.js missing after build"; exit 1; }
