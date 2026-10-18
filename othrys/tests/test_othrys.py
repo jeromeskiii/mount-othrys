@@ -13,6 +13,7 @@ from othrys.tools import (
     tool_specs,
     make_dispatcher,
 )
+from othrys.command_policy import parse_command
 from othrys.cli_helpers import print_obj, handle_cli_errors, add_common_args
 import argparse
 
@@ -91,15 +92,32 @@ def test_tool_dispatcher(tmp_path: Path):
     assert is_err
     assert "Refused" in out
 
-    # 6. Bash tool with chaining
-    out, is_err = dispatch("bash", {"command": "echo 'first' && echo 'second' | grep 'second'"})
+    # 6. Bash tool runs an approved command without a shell
+    out, is_err = dispatch("bash", {"command": "python3 --version"})
     assert not is_err
-    assert "second" in out
+    assert "Python" in out
 
     # 7. Unknown tool
     out, is_err = dispatch("unknown_tool", {})
     assert is_err
     assert "Unknown tool" in out
+
+
+def test_command_policy_rejects_shell_syntax_and_path_traversal() -> None:
+    # Given model-issued command strings that require a shell or escape the workdir
+    # When they cross the command boundary
+    # Then the policy rejects them before execution.
+    assert parse_command("pytest && rm -rf /").reason is not None
+    assert parse_command("pytest tests/../outside").reason is not None
+    assert parse_command("python3 -c 'import os'").reason is not None
+
+
+def test_command_policy_accepts_test_and_read_only_git_commands() -> None:
+    # Given approved validation and inspection commands
+    # When they cross the command boundary
+    # Then the policy returns argv suitable for shell-free execution.
+    assert parse_command("pytest tests -q").argv == ("pytest", "tests", "-q")
+    assert parse_command("git status --short").argv == ("git", "status", "--short")
 
 
 def test_cli_helpers(capsys):
