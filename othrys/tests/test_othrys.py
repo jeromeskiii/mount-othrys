@@ -1,4 +1,7 @@
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 import pytest
 
@@ -14,6 +17,7 @@ from othrys.tools import (
     make_dispatcher,
 )
 from othrys.command_policy import parse_command
+from othrys.sandbox import run_isolated
 from othrys.cli_helpers import print_obj, handle_cli_errors, add_common_args
 import argparse
 
@@ -118,6 +122,61 @@ def test_command_policy_accepts_test_and_read_only_git_commands() -> None:
     # Then the policy returns argv suitable for shell-free execution.
     assert parse_command("pytest tests -q").argv == ("pytest", "tests", "-q")
     assert parse_command("git status --short").argv == ("git", "status", "--short")
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or shutil.which("sandbox-exec") is None, reason="requires macOS Seatbelt")
+def test_isolated_command_can_write_only_inside_workdir(tmp_path: Path) -> None:
+    allowed = tmp_path / "allowed.txt"
+    blocked = tmp_path.parent / "blocked.txt"
+
+    allowed_result = run_isolated(
+        (sys.executable, "-c", f"from pathlib import Path; Path({str(allowed)!r}).write_text('ok')"),
+        workdir=tmp_path,
+        timeout=10,
+    )
+    blocked_result = run_isolated(
+        (sys.executable, "-c", f"from pathlib import Path; Path({str(blocked)!r}).write_text('blocked')"),
+        workdir=tmp_path,
+        timeout=10,
+    )
+
+    assert allowed_result.returncode == 0
+    assert allowed.read_text() == "ok"
+    assert blocked_result.returncode != 0
+    assert not blocked.exists()
+    assert "Operation not permitted" in blocked_result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or shutil.which("sandbox-exec") is None, reason="requires macOS Seatbelt")
+def test_isolated_command_cannot_open_network_connection(tmp_path: Path) -> None:
+    result = run_isolated(
+        (
+            sys.executable,
+            "-c",
+            "import socket; socket.create_connection(('127.0.0.1', 9), timeout=1)",
+        ),
+        workdir=tmp_path,
+        timeout=10,
+    )
+
+    assert result.returncode != 0
+    assert "Operation not permitted" in result.stderr
+
+
+def test_bash_dispatcher_uses_isolated_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_run(argv: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append({"argv": argv, **kwargs})
+        return subprocess.CompletedProcess(argv, 0, "Python 3\n", "")
+
+    monkeypatch.setattr("othrys.tools.run_isolated", fake_run)
+
+    output, is_error = make_dispatcher(ToolContext(workdir=tmp_path))("bash", {"command": "python3 --version"})
+
+    assert not is_error
+    assert "Python 3" in output
+    assert calls[0]["argv"] == ("python3", "--version")
 
 
 def test_cli_helpers(capsys):

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Final
 
 from .command_policy import parse_command
+from .sandbox import SandboxUnavailableError, run_isolated
 
 
 MAX_OUTPUT_CHARS = 16_000
@@ -158,16 +159,16 @@ def _run_bash(ctx: ToolContext, args: dict) -> tuple[str, bool]:
         return decision.reason or "Refused: command is not permitted", True
     timeout = min(int(args.get("timeout", ctx.timeout)), 600)
     try:
-        proc = subprocess.run(
+        proc = run_isolated(
             decision.argv,
-            capture_output=True,
-            text=True,
-            cwd=str(ctx.workdir),
+            workdir=ctx.workdir,
             timeout=timeout,
             env=_safe_env(),
         )
+    except SandboxUnavailableError as error:
+        return str(error), True
     except FileNotFoundError:
-        return "Command not found: bash", True
+        return f"Command not found: {decision.argv[0]}", True
     except subprocess.TimeoutExpired as e:
         stdout = e.stdout.decode("utf-8", errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         stderr = e.stderr.decode("utf-8", errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
