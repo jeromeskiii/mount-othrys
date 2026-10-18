@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from .command_policy import parse_command
+
 
 MAX_OUTPUT_CHARS = 16_000
 DEFAULT_TIMEOUT = 120
@@ -59,9 +61,9 @@ def tool_specs(ctx: ToolContext | None = None) -> list[dict]:
         {
             "name": "bash",
             "description": (
-                "Run a shell command in the project working directory. "
-                "Returns combined stdout/stderr (truncated if huge). Use for builds, tests, lint, "
-                "git operations, file searches (rg/grep). Has a 120s timeout."
+                "Run an approved validation or inspection command in the project working directory. "
+                "Shell syntax, path escapes, and mutating commands are refused. Returns combined stdout/stderr "
+                "(truncated if huge). Has a 120s timeout."
             ),
             "input_schema": {
                 "type": "object",
@@ -151,12 +153,13 @@ def make_dispatcher(ctx: ToolContext):
 
 def _run_bash(ctx: ToolContext, args: dict) -> tuple[str, bool]:
     raw_cmd = args.get("command", "").strip()
-    if not raw_cmd:
-        return "Empty command", True
+    decision = parse_command(raw_cmd)
+    if decision.argv is None:
+        return decision.reason or "Refused: command is not permitted", True
     timeout = min(int(args.get("timeout", ctx.timeout)), 600)
     try:
         proc = subprocess.run(
-            ["bash", "-c", raw_cmd],
+            decision.argv,
             capture_output=True,
             text=True,
             cwd=str(ctx.workdir),
