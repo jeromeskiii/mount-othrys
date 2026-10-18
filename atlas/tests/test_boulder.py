@@ -9,6 +9,7 @@ from atlas.boulder import (
     Verification,
 )
 from atlas.tools import make_dispatcher, tool_specs
+from atlas.verifier import run_verifications
 from othrys import ToolContext
 
 
@@ -102,3 +103,22 @@ def test_atlas_model_tools_are_read_only(tmp_path: Path) -> None:
     assert is_error
     assert output == "Refused: tool not permitted: write"
     assert not (tmp_path / "blocked.txt").exists()
+
+
+def test_atlas_verification_rejects_unsafe_command(tmp_path: Path) -> None:
+    # Given a plan-derived verification containing shell chaining
+    # When Atlas evaluates it
+    # Then it is rejected without executing the second command.
+    task = Task(
+        id="unsafe",
+        phase="Phase 1",
+        title="Unsafe verification",
+        description="",
+        verifications=[Verification(command="pytest && touch escaped.txt")],
+    )
+
+    results = run_verifications(task, tmp_path)
+
+    assert results[-1].passed is False
+    assert "Refused" in results[-1].output
+    assert not (tmp_path / "escaped.txt").exists()

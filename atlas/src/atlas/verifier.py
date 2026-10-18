@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from othrys import DEFAULT_TIMEOUT, MAX_OUTPUT_CHARS
+from othrys.command_policy import parse_command
 from .boulder import Task, Verification
 from .llm import AtlasLLM
 from .prompts import VERIFIER_SYSTEM, build_verifier_prompt
@@ -67,10 +68,20 @@ def run_verifications(task: Task, workdir: Path) -> list[Verification]:
         if not v.command:
             out.append(Verification(command="", description=v.description, passed=None, output="(manual check)"))
             continue
+        decision = parse_command(v.command)
+        if decision.argv is None:
+            out.append(
+                Verification(
+                    command=v.command,
+                    description=v.description,
+                    passed=False,
+                    output=decision.reason or "Refused: command is not permitted",
+                )
+            )
+            continue
         try:
             proc = subprocess.run(
-                v.command,
-                shell=True,
+                decision.argv,
                 capture_output=True,
                 text=True,
                 cwd=str(workdir),
