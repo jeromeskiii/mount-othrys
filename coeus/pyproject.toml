@@ -31,3 +31,14 @@ testpaths = ["tests"]
 # No ``addopts`` here: a repo-level ``-q`` stacks with a CLI ``-q`` into
 # ``-qq``, which suppresses pytest's final "N passed" summary line. Pass
 # ``-q`` on the command line when quiet output is wanted.
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+
+[[tool.mypy.overrides]]
+# `types-PyYAML` is a declared dev extra, so CI resolves the real stubs and
+# this override is inert there. It exists so the strict gate is also runnable
+# against an interpreter that does not have the stub package installed.
+module = ["yaml", "yaml.*"]
+ignore_missing_imports = true

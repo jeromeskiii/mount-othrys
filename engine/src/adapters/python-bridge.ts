@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
-import { TitanConfig, TitanMode } from '../modes/types.js'
+import { TitanConfig, TitanMode, ALLOWED_TOOLS_ENV_VAR } from '../modes/types.js'
 import { TitanInput, TitanOutput } from './types.js'
 import { CONTEXT_ENV_VAR, serializeEngineContext } from './engineContext.js'
+import { resolveAllowedTools } from '../workflow/tool-guard.js'
 
 const SPAWN_TIMEOUT_MS = 600_000
 
@@ -89,6 +90,11 @@ export function buildTitanInvocation(
   // MF-1: hand the routed mode identity to the worker. `othrys.llm.BaseLLM`
   // reads this and prepends the engine directive to the Titan's own prompt.
   env[CONTEXT_ENV_VAR] = serializeEngineContext(titan, input)
+
+  // D-3: pin the worker's tool allowlist. Taken from the registry, never from
+  // the request, and always present — the worker treats its absence as
+  // "unrestricted", so an omitted variable would silently re-open the hole.
+  env[ALLOWED_TOOLS_ENV_VAR] = resolveAllowedTools(titan.mode).join(',')
 
   return { pythonBin, args, env, cwd: input.workdir ?? rootDir }
 }

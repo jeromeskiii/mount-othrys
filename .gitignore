@@ -17,6 +17,9 @@ __pycache__/
 .env.local
 .env.*.local
 
+# Engine settings — can hold API keys (D-9)
+.othrys/
+
 # IDE
 .vscode/
 .idea/

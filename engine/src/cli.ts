@@ -10,7 +10,7 @@ import { PythonTitanAdapter } from './adapters/python-adapter.js'
 import { ThemisAdapter } from './adapters/themis-adapter.js'
 import { HeraclesAdapter } from './adapters/heracles-adapter.js'
 import { TitanAdapter } from './adapters/types.js'
-import { loadConfig, resolveVenvs } from './config.js'
+import { loadConfig, resolveVenvs, configPath, writeConfigFile } from './config.js'
 
 const program = new Command()
 
@@ -45,7 +45,7 @@ program
     if (opts.execute) {
       const workdir = resolveWorkdir(opts.workdir)
       const config = loadConfig()
-      const venvs = resolveVenvs(config.rootDir)
+      const venvs = { ...resolveVenvs(config.rootDir), ...config.pythonVenvs }
       const adapters = buildAdapters(config, venvs)
       const runner = new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir })
       const workflowResult = await runner.run(message, { rootDir: config.rootDir, workdir, verifyTarget: opts.verify })
@@ -138,7 +138,7 @@ program
     }
     const workdir = resolveWorkdir(opts.workdir)
     const config = loadConfig()
-    const venvs = resolveVenvs(config.rootDir)
+    const venvs = { ...resolveVenvs(config.rootDir), ...config.pythonVenvs }
     const adapters = buildAdapters(config, venvs)
     const runner = new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir })
 
@@ -168,22 +168,31 @@ program
     process.exit(result.verification.passed ? 0 : 1)
   })
 
-program
+/**
+ * The `config` command doubles as the viewer and the persistence surface (D-9).
+ *
+ * Calling it bare keeps the original read-only output; the subcommands below
+ * are how a setting is actually written, which is what the surface previously
+ * lacked entirely.
+ */
+const configCmd = program
   .command('config')
   .description('View engine configuration')
   .option('--json', 'output as JSON')
   .action((opts: { json?: boolean }) => {
     const config = loadConfig()
-    const venvs = resolveVenvs(config.rootDir)
+    const venvs = { ...resolveVenvs(config.rootDir), ...config.pythonVenvs }
 
     if (opts.json) {
       console.log(JSON.stringify({
         rootDir: config.rootDir,
         pythonVenvs: Object.keys(venvs).sort(),
+        configFile: configPath(config.rootDir),
       }, null, 2))
     } else {
       console.log(`  Root Dir:         ${config.rootDir}`)
       console.log(`  Python Titans:    ${Object.keys(venvs).sort().join(', ')}`)
+      console.log(`  Config File:      ${configPath(config.rootDir)}`)
     }
   })
 
@@ -224,6 +233,78 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
 
   return adapters
 }
+
+/**
+ * Settings subcommands (D-9).
+ *
+ * These attach to the `config` command declared above rather than declaring a
+ * second one: commander rejects a duplicate name at startup, which the type
+ * checker cannot catch. They make the surface real and, crucially, make it
+ * inspectable — a setting that cannot be read back was never really persisted.
+ */
+configCmd
+  .command('show')
+  .description('print the effective configuration, with secrets redacted')
+  .option('--json', 'output as JSON')
+  .action((opts: { json?: boolean }) => {
+    const config = loadConfig()
+    const redacted = {
+      ...config,
+      apiKeys: Object.fromEntries(Object.keys(config.apiKeys).map(k => [k, '***'])),
+      pythonVenvs: config.pythonVenvs,
+    }
+    if (opts.json) {
+      console.log(JSON.stringify({ ...redacted, configFile: configPath(config.rootDir) }, null, 2))
+    } else {
+      console.log(`config file: ${configPath(config.rootDir)}`)
+      console.log(`defaultModel: ${redacted.defaultModel}`)
+      console.log(`thinkingBudget: ${redacted.thinkingBudget}`)
+      console.log(`maxTokens: ${redacted.maxTokens}`)
+      console.log(`timeout: ${redacted.timeout}`)
+      console.log(`apiKeys: ${Object.keys(config.apiKeys).length} configured`)
+      console.log(`pythonVenvs: ${Object.keys(config.pythonVenvs).length} overridden`)
+    }
+  })
+
+const SETTABLE = {
+  defaultModel: 'string',
+  thinkingBudget: 'number',
+  maxTokens: 'number',
+  timeout: 'number',
+} as const
+
+configCmd
+  .command('set')
+  .description('persist a setting')
+  .argument('<key>', `one of: ${Object.keys(SETTABLE).join(', ')}`)
+  .argument('<value>', 'the new value')
+  .action((key: string, value: string) => {
+    if (!(key in SETTABLE)) {
+      console.error(`Unknown setting '${key}'. Expected one of: ${Object.keys(SETTABLE).join(', ')}`)
+      process.exitCode = 1
+      return
+    }
+    const expected = SETTABLE[key as keyof typeof SETTABLE]
+    let parsed: string | number = value
+    if (expected === 'number') {
+      parsed = Number(value)
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        console.error(`'${key}' expects a positive number, got '${value}'`)
+        process.exitCode = 1
+        return
+      }
+    }
+    const config = loadConfig()
+    const file = writeConfigFile(config.rootDir, { [key]: parsed })
+    console.log(`Saved ${key} to ${file}`)
+  })
+
+configCmd
+  .command('path')
+  .description('print where settings are stored')
+  .action(() => {
+    console.log(configPath(loadConfig().rootDir))
+  })
 
 void program.parseAsync().catch((error: unknown) => {
   if (error instanceof Error) {

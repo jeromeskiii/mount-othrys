@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from enum import Enum
@@ -61,13 +63,13 @@ class Draft:
         self.updated_at = datetime.now(timezone.utc).isoformat()
 
 
-def _serialize(draft: Draft) -> dict:
+def _serialize(draft: Draft) -> dict[str, Any]:
     data = asdict(draft)
     data["phase"] = draft.phase.value
     return data
 
 
-def _deserialize(data: dict) -> Draft:
+def _deserialize(data: dict[str, Any]) -> Draft:
     qa_log = [QA(**q) for q in data.pop("qa_log", [])]
     phase = Phase(data.pop("phase", "inquiry"))
     return Draft(qa_log=qa_log, phase=phase, **data)

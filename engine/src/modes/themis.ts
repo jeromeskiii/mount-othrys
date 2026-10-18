@@ -15,6 +15,7 @@ export const THEMIS_MODE: TitanModeSpec = {
   toolAccess: ['read', 'question'],
   toolBlocked: ['write', 'edit', 'task', 'delegate_task'],
   writablePaths: [],
+  pythonTools: ['read', 'list_dir'],
   requiresPlan: false,
   requiresVerification: false,
   model: 'gpt-4o',

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import argparse
 import json
 import sys
@@ -7,27 +9,28 @@ from pathlib import Path
 
 from . import __version__
 from .boulder import Boulder, BoulderStatus, BoulderStore, TaskStatus
-from .llm import AtlasLLM, LLMConfig
+from othrys import LLMConfig
+from .llm import AtlasLLM
 from .orchestrator import Orchestrator
 from .plan_parser import parse_plan
 
 
-def _print(obj, *, as_json: bool) -> None:
+def _print(obj: object, *, as_json: bool) -> None:
     if as_json:
         print(json.dumps(obj, indent=2, default=str))
     else:
         print(obj)
 
 
-def _store(args) -> BoulderStore:
+def _store(args: argparse.Namespace) -> BoulderStore:
     return BoulderStore(Path(args.root).resolve())
 
 
-def _llm(args) -> AtlasLLM:
+def _llm(args: argparse.Namespace) -> AtlasLLM:
     return AtlasLLM(LLMConfig(model=args.model, api_key=args.api_key))
 
 
-def _resolve_plan_path(args, name: str) -> tuple[Path, bool]:
+def _resolve_plan_path(args: argparse.Namespace, name: str) -> tuple[Path, bool]:
     """Resolve plan path. Returns (Path, is_manifest)."""
     if args.plan:
         p = Path(args.plan).resolve()
@@ -46,7 +49,7 @@ def _resolve_plan_path(args, name: str) -> tuple[Path, bool]:
     )
 
 
-def cmd_start(args) -> None:
+def cmd_start(args: argparse.Namespace) -> None:
     store = _store(args)
     name = args.name
     if store.exists(name) and not args.force:
@@ -98,7 +101,7 @@ def cmd_start(args) -> None:
         print(f"\nRun: atlas run {name}    (sequential)  or  atlas step {name}    (one task)")
 
 
-def _emit_event(event: str, payload: dict) -> None:
+def _emit_event(event: str, payload: dict[str, Any]) -> None:
     if event == "task_start":
         print(f"\n▶ Task {payload['id']} (attempt {payload['attempt']}): {payload['title']}", flush=True)
     elif event == "task_verify":
@@ -107,7 +110,7 @@ def _emit_event(event: str, payload: dict) -> None:
         print(f"  · {payload['name']}", flush=True)
 
 
-def cmd_step(args) -> None:
+def cmd_step(args: argparse.Namespace) -> None:
     store = _store(args)
     boulder = store.load(args.name)
     if boulder.status == BoulderStatus.DONE:
@@ -139,7 +142,7 @@ def cmd_step(args) -> None:
         print(f"  boulder: {boulder.status.value}")
 
 
-def cmd_run(args) -> None:
+def cmd_run(args: argparse.Namespace) -> None:
     store = _store(args)
     boulder = store.load(args.name)
     llm = _llm(args)
@@ -163,7 +166,7 @@ def cmd_run(args) -> None:
             print(f"  {mark} {o.task_id}: {o.verdict}")
 
 
-def cmd_status(args) -> None:
+def cmd_status(args: argparse.Namespace) -> None:
     store = _store(args)
     boulder = store.load(args.name)
     payload = {
@@ -196,7 +199,7 @@ def cmd_status(args) -> None:
             print(f"  {mark} {t.id} [{t.status.value}, attempts={t.attempts}] — {t.title}")
 
 
-def cmd_list(args) -> None:
+def cmd_list(args: argparse.Namespace) -> None:
     store = _store(args)
     boulders = store.list_all()
     if args.json:
@@ -216,7 +219,7 @@ def cmd_list(args) -> None:
         print(f"  {b.name}  [{b.status.value}]  {done}/{len(b.tasks)} tasks  (updated {b.updated_at})")
 
 
-def cmd_show(args) -> None:
+def cmd_show(args: argparse.Namespace) -> None:
     store = _store(args)
     if args.what == "tasks":
         path = store.task_list_path(args.name)
@@ -240,7 +243,7 @@ def cmd_show(args) -> None:
     print(path.read_text())
 
 
-def cmd_abort(args) -> None:
+def cmd_abort(args: argparse.Namespace) -> None:
     store = _store(args)
     boulder = store.load(args.name)
     boulder.status = BoulderStatus.ABORTED
@@ -248,7 +251,7 @@ def cmd_abort(args) -> None:
     _print({"boulder": args.name, "status": "aborted"}, as_json=args.json)
 
 
-def cmd_design(args) -> None:
+def cmd_design(args: argparse.Namespace) -> None:
     """Initialize or preview a design boulder from a natural language objective."""
     import re
     store = _store(args)

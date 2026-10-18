@@ -24,6 +24,22 @@ export enum WorkflowPhase {
   VERIFY = 'verify',
 }
 
+/**
+ * Canonical Python worker tool names (D-3).
+ *
+ * These are exactly the tools declared by `othrys.tools.ALL_TOOLS`. `toolAccess`
+ * and `toolBlocked` below described intent in a private vocabulary that the
+ * Python workers never read, so nothing enforced them. `pythonTools` is the
+ * vocabulary the engine actually pins onto each worker, and it is the single
+ * source the guard and the spawn path both read.
+ */
+export const PYTHON_TOOLS = ['bash', 'read', 'write', 'edit', 'list_dir'] as const
+
+export type PythonTool = (typeof PYTHON_TOOLS)[number]
+
+/** Environment variable carrying the resolved allowlist into a Python worker. */
+export const ALLOWED_TOOLS_ENV_VAR = 'OTHRYS_ALLOWED_TOOLS'
+
 export interface TitanConfig {
   mode: TitanMode
   name: string
@@ -60,10 +76,24 @@ export interface TitanConfig {
 
   /**
    * Tool permission policy.
+   *
+   * Descriptive only: `toolAccess`/`toolBlocked` drive prompts and CLI display,
+   * but the enforced policy is `pythonTools` below.
    */
   toolAccess: string[]
   toolBlocked: string[]
   writablePaths: string[]
+
+  /**
+   * The exact Python tool allowlist enforced inside this Titan's worker (D-3).
+   *
+   * The engine serialises this into `OTHRYS_ALLOWED_TOOLS` on every spawn and
+   * the worker may only narrow it further, so a Titan cannot acquire a tool by
+   * default. Declaring `['*']` is deliberately not expressible here: an
+   * unrestricted Titan spells out all five names, which keeps the grant
+   * reviewable in diffs.
+   */
+  pythonTools: PythonTool[]
 
   requiresPlan: boolean
   requiresVerification: boolean

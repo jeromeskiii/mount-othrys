@@ -1,5 +1,5 @@
 import { resolve as resolvePath, isAbsolute } from 'node:path'
-import { TitanConfig, VerificationCheck } from '../modes/types.js'
+import { TitanConfig, VerificationCheck, PythonTool } from '../modes/types.js'
 import { TITAN_REGISTRY, getTitan } from '../modes/registry.js'
 
 const BLOCKED_COMMANDS = [
@@ -77,9 +77,34 @@ export function guardFilePath(filePath: string, workdir: string): GuardResult {
   return { allowed: true, checks }
 }
 
-export function guardScope(mode: string, action: string): GuardResult {
+/**
+ * Whether a Titan's worker may use one Python tool (D-3).
+ *
+ * The action vocabulary is `othrys.tools.ALL_TOOLS`, so a guard decision and the
+ * allowlist handed to the worker are always the same set. Previously this
+ * function compared free-text `toolAccess`/`toolBlocked` entries such as
+ * `'write .sisyphus/*.md'`, which no worker ever read, and nothing called it —
+ * the permission model was advisory only.
+ */
+/**
+ * The tool allowlist the engine pins onto a Titan's worker process (D-3).
+ *
+ * Deliberately derived from the registry rather than from caller input, so the
+ * value written into the child environment cannot be widened by anything the
+ * request said. Unknown modes yield an empty list, which is fail-closed: the
+ * worker starts with no tools rather than with every tool.
+ */
+export function resolveAllowedTools(mode: string): PythonTool[] {
+  try {
+    return [...getTitan(mode).pythonTools]
+  } catch {
+    return []
+  }
+}
+
+export function guardScope(mode: string, action: PythonTool): GuardResult {
   const checks: GuardCheck[] = []
-  let config: TitanConfig | undefined
+  let config: TitanConfig
   try {
     config = getTitan(mode)
   } catch {
@@ -87,22 +112,11 @@ export function guardScope(mode: string, action: string): GuardResult {
     return { allowed: false, checks, blockedReason: `Unknown mode: ${mode}` }
   }
 
-  const blockedTools = [...config.toolBlocked]
-  const allowedTools = [...config.toolAccess]
+  const allowedTools = config.pythonTools
 
-  if (blockedTools.includes('*')) {
+  if (allowedTools.length === 0) {
     checks.push({ name: 'scope-safety', passed: false, detail: `Mode ${mode} has all tools blocked` })
     return { allowed: false, checks, blockedReason: `Mode ${mode} is read-only` }
-  }
-
-  if (blockedTools.includes(action)) {
-    checks.push({ name: 'scope-safety', passed: false, detail: `Mode ${mode} blocks action: ${action}` })
-    return { allowed: false, checks, blockedReason: `Mode ${mode} cannot ${action}` }
-  }
-
-  if (allowedTools.includes('*')) {
-    checks.push({ name: 'scope-safety', passed: true, detail: `Mode ${mode} has full tool access` })
-    return { allowed: true, checks }
   }
 
   if (!allowedTools.includes(action)) {

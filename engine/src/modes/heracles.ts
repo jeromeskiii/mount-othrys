@@ -16,6 +16,7 @@ export const HERACLES_MODE: TitanModeSpec = {
   toolAccess: ['*'],
   toolBlocked: [],
   writablePaths: ['.'],
+  pythonTools: ['bash', 'read', 'write', 'edit', 'list_dir'],
   requiresPlan: true,
   requiresVerification: true,
   temperature: 0,

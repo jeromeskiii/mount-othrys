@@ -16,6 +16,7 @@ export const KRONOS_MODE: TitanModeSpec = {
   toolAccess: ['*'],
   toolBlocked: [],
   writablePaths: ['.sisyphus/'],
+  pythonTools: ['bash', 'read', 'write', 'edit', 'list_dir'],
   requiresPlan: false,
   requiresVerification: false,
   temperature: 0.1,

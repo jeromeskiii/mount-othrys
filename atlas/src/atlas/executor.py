@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from othrys import AgentRunResult
 from .boulder import Task, Boulder
 from .llm import AtlasLLM
 from .prompts import SUBAGENT_SYSTEM, build_subagent_prompt
-from .tools import ToolContext, make_dispatcher, tool_specs
+from othrys import ToolContext
+from .tools import atlas_context, make_dispatcher, tool_specs
 
 
 @dataclass
@@ -37,9 +38,9 @@ def execute_task(
     task: Task,
     workdir: Path,
     log_path: Path,
-    on_event: Callable[[str, dict], None] | None = None,
+    on_event: Callable[[str, dict[str, Any]], None] | None = None,
 ) -> ExecutionResult:
-    ctx = ToolContext(workdir=workdir)
+    ctx = atlas_context(ToolContext.from_env(workdir))
     dispatch = make_dispatcher(ctx)
     prompt = build_subagent_prompt(
         objective=boulder.objective,
@@ -65,7 +66,7 @@ def execute_task(
         "--- Run ---",
     ]
 
-    def _log(event: str, payload: dict) -> None:
+    def _log(event: str, payload: dict[str, Any]) -> None:
         if event == "tool_use":
             log_lines.append(f"[tool_use] {payload['name']} {payload['input']}")
         elif event == "tool_result":

@@ -52,10 +52,6 @@ export type { PlanStore, StoredPlan } from './storage/PlanStore.js'
 export { FilePlanStore } from './storage/FilePlanStore.js'
 
 export type { Tool, ToolContext, ToolResult } from './tools/Tool.js'
-export { ShellTool } from './tools/ShellTool.js'
-export type { ShellInput } from './tools/ShellTool.js'
-export { FileTool } from './tools/FileTool.js'
-export type { FileInput } from './tools/FileTool.js'
 
 export { loadConfig, resolveVenvs } from './config.js'
 export type { EngineConfig } from './config.js'

@@ -20,6 +20,11 @@ export const TitanConfigSchema = z.object({
   toolAccess: z.array(z.string()),
   toolBlocked: z.array(z.string()),
   writablePaths: z.array(z.string()),
+  // D-3: the enforced allowlist. Validated against the canonical vocabulary so
+  // a typo cannot become a silently-widened grant, and `'*'` is not accepted.
+  pythonTools: z
+    .array(z.enum(['bash', 'read', 'write', 'edit', 'list_dir']))
+    .min(1),
   requiresPlan: z.boolean(),
   requiresVerification: z.boolean(),
   model: z.string().optional(),

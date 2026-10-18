@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from enum import Enum
@@ -82,7 +84,7 @@ class Boulder:
         return any(t.status == TaskStatus.FAILED for t in self.tasks)
 
 
-def _serialize(boulder: Boulder) -> dict:
+def _serialize(boulder: Boulder) -> dict[str, Any]:
     data = asdict(boulder)
     data["status"] = boulder.status.value
     for t, raw in zip(boulder.tasks, data["tasks"]):
@@ -90,7 +92,7 @@ def _serialize(boulder: Boulder) -> dict:
     return data
 
 
-def _deserialize(data: dict) -> Boulder:
+def _deserialize(data: dict[str, Any]) -> Boulder:
     raw_tasks = data.pop("tasks", [])
     tasks = []
     for t in raw_tasks:

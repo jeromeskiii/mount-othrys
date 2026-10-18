@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .boulder import Boulder, BoulderStatus, BoulderStore, Task, TaskStatus
 from .executor import execute_task
@@ -36,14 +36,14 @@ class Orchestrator:
         store: BoulderStore,
         llm: AtlasLLM,
         workdir: Path,
-        on_event: Callable[[str, dict], None] | None = None,
+        on_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         self.store = store
         self.llm = llm
         self.workdir = workdir
         self.on_event = on_event
 
-    def _emit(self, event: str, payload: dict) -> None:
+    def _emit(self, event: str, payload: dict[str, Any]) -> None:
         if self.on_event:
             self.on_event(event, payload)
 

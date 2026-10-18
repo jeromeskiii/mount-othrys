@@ -16,6 +16,7 @@ export const ATLAS_MODE: TitanModeSpec = {
   toolAccess: ['read', 'lsp_diagnostics', 'delegate_task'],
   toolBlocked: ['write', 'edit'],
   writablePaths: ['.sisyphus/'],
+  pythonTools: ['read', 'list_dir'],
   requiresPlan: true,
   requiresVerification: true,
   temperature: 0.1,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import json
 from dataclasses import dataclass
 from json import JSONDecoder
@@ -14,7 +16,7 @@ from coeus.prompts import (
 from coeus.state import Draft, Phase, QA
 
 
-def _extract_json(text: str) -> dict:
+def _extract_json(text: str) -> dict[str, Any]:
     decoder = JSONDecoder()
     idx = 0
     while idx < len(text):

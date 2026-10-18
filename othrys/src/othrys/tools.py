@@ -15,6 +15,9 @@ MAX_OUTPUT_CHARS = 16_000
 DEFAULT_TIMEOUT = 120
 ALL_TOOLS: Final = frozenset({"bash", "read", "write", "edit", "list_dir"})
 
+#: Engine-set variable carrying the Titan's resolved tool allowlist (D-3).
+ALLOWED_TOOLS_ENV_VAR: Final = "OTHRYS_ALLOWED_TOOLS"
+
 _ALLOWED_ENV_VARS = frozenset({
     "PATH", "HOME", "LANG", "LC_ALL", "SHELL", "USER", "LOGNAME",
     "TMPDIR", "TERM", "PWD", "PYTHONPATH", "VIRTUAL_ENV", "NODE_PATH",
@@ -26,6 +29,50 @@ class ToolContext:
     workdir: Path
     timeout: int = DEFAULT_TIMEOUT
     allowed_tools: frozenset[str] = ALL_TOOLS
+
+    @classmethod
+    def from_env(
+        cls,
+        workdir: Path,
+        *,
+        timeout: int = DEFAULT_TIMEOUT,
+        package_default: frozenset[str] = ALL_TOOLS,
+    ) -> "ToolContext":
+        """Build a context whose allowlist honours the engine's grant (D-3).
+
+        The engine pins `OTHRYS_ALLOWED_TOOLS` on every spawn. This intersects
+        that grant with the package's own default so the engine can only ever
+        *narrow* a worker's permissions, never widen them: a Titan that ships
+        read-only stays read-only even if a stale or hostile environment
+        variable says otherwise. A malformed value is rejected rather than
+        ignored, because silently falling back would re-open the hole the
+        variable exists to close.
+        """
+        return cls(
+            workdir=workdir,
+            timeout=timeout,
+            allowed_tools=narrow_by_env(package_default),
+        )
+
+
+def narrow_by_env(package_default: frozenset[str]) -> frozenset[str]:
+    """Resolve the effective allowlist from the environment (D-3).
+
+    Unset means "the package decides", which keeps a direct
+    ``python -m atlas`` invocation working exactly as before. Set means the
+    engine is in control and the value is intersected with `package_default`.
+    """
+    raw = os.environ.get(ALLOWED_TOOLS_ENV_VAR)
+    if raw is None or not raw.strip():
+        return package_default
+    requested = frozenset(part.strip() for part in raw.split(",") if part.strip())
+    unknown = requested - ALL_TOOLS
+    if unknown:
+        raise ValueError(
+            f"{ALLOWED_TOOLS_ENV_VAR} names tools that do not exist: "
+            f"{sorted(unknown)}; known tools are {sorted(ALL_TOOLS)}"
+        )
+    return requested & package_default
 
 
 def _truncate(s: str, limit: int = MAX_OUTPUT_CHARS) -> str:

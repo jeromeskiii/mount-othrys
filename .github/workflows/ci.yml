@@ -80,3 +80,31 @@ jobs:
         run: PYTHONPATH=src:../othrys/src:../atlas/src:../coeus/src:../iapetus/src:../talos/src:../kronos/src mypy src
       - name: Run tests
         run: PYTHONPATH=src:../othrys/src:../atlas/src:../coeus/src:../iapetus/src:../talos/src:../kronos/src pytest -q
+
+  routing-parity:
+    name: Routing parity (Python <-> TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: engine/package.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install engine dependencies
+        working-directory: engine
+        run: npm install --include=dev --no-audit --no-fund
+      - name: Build engine (the TS loader reads dist/)
+        working-directory: engine
+        run: npm run build
+      - name: Install Python shared library
+        run: pip install -e ./othrys
+      # othrys.routing and engine/src/routing/table.ts parse the same
+      # routing.table.json into independent types. Nothing compared them, so a
+      # change could make the two disagree about which Titan handles a request
+      # while every per-language suite still passed.
+      - name: Assert both loaders resolve routing identically
+        run: sh scripts/check-routing-parity.sh

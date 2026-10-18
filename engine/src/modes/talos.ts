@@ -16,6 +16,7 @@ export const TALOS_MODE: TitanModeSpec = {
   toolAccess: ['*'],
   toolBlocked: [],
   writablePaths: ['.'],
+  pythonTools: ['bash', 'read', 'write', 'edit', 'list_dir'],
   requiresPlan: false,
   requiresVerification: true,
   temperature: 0.1,

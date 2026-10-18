@@ -1,0 +1,117 @@
+import { mkdirSync, mkdtempSync, statSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  configPath,
+  loadConfig,
+  readConfigFile,
+  resolveVenvs,
+  writeConfigFile,
+} from '../src/config'
+
+/**
+ * D-9 regression coverage.
+ *
+ * The configuration surface was inert: `loadConfig` merged overrides that no
+ * caller ever supplied, nothing wrote a file, and `--set-model` did not exist.
+ * These tests pin that a setting written through the new surface survives a
+ * process restart, which is the property the old surface could not provide.
+ */
+
+const created: string[] = []
+
+function scratchRoot(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'othrys-config-'))
+  created.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  while (created.length) {
+    rmSync(created.pop() as string, { recursive: true, force: true })
+  }
+})
+
+describe('engine config persistence (D-9)', () => {
+  it('returns pure defaults when nothing is persisted', () => {
+    const root = scratchRoot()
+    expect(loadConfig({ rootDir: root }).defaultModel).toBe('claude-sonnet-4-5')
+  })
+
+  it('round-trips a setting across independent loads', () => {
+    const root = scratchRoot()
+    writeConfigFile(root, { defaultModel: 'some-other-model' })
+
+    // A fresh call stands in for a new process: no shared module state.
+    const reloaded = loadConfig({ rootDir: root })
+    expect(reloaded.defaultModel).toBe('some-other-model')
+  })
+
+  it('merges successive writes instead of replacing the file', () => {
+    const root = scratchRoot()
+    writeConfigFile(root, { defaultModel: 'first' })
+    writeConfigFile(root, { timeout: 42 })
+
+    const config = loadConfig({ rootDir: root })
+    expect(config.defaultModel).toBe('first')
+    expect(config.timeout).toBe(42)
+  })
+
+  it('still honours explicit caller overrides above the file', () => {
+    const root = scratchRoot()
+    writeConfigFile(root, { defaultModel: 'from-file' })
+    expect(loadConfig({ rootDir: root, defaultModel: 'from-caller' }).defaultModel).toBe('from-caller')
+  })
+
+  it('persists pythonVenvs overrides', () => {
+    const root = scratchRoot()
+    writeConfigFile(root, { pythonVenvs: { talos: '/custom/talos/python' } })
+
+    const config = loadConfig({ rootDir: root })
+    expect(config.pythonVenvs.talos).toBe('/custom/talos/python')
+    // The derived defaults remain available for everyone else.
+    expect(config.pythonVenvs.atlas).toBeUndefined()
+    expect(resolveVenvs(root).atlas).toContain('atlas/.venv/bin/python')
+  })
+
+  it('drops values that fail validation instead of persisting junk', () => {
+    const root = scratchRoot()
+    writeConfigFile(root, {
+      timeout: -5 as unknown as number,
+      maxTokens: Number.NaN as unknown as number,
+      defaultModel: '   ' as string,
+    })
+    const config = loadConfig({ rootDir: root })
+    expect(config.timeout).toBe(600)
+    expect(config.maxTokens).toBe(64_000)
+    expect(config.defaultModel).toBe('claude-sonnet-4-5')
+  })
+
+  it('ignores a corrupt config file rather than failing to start', () => {
+    const root = scratchRoot()
+    const dir = join(root, '.othrys')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'config.json'), '{ not json')
+    expect(() => loadConfig({ rootDir: root })).not.toThrow()
+    expect(loadConfig({ rootDir: root }).defaultModel).toBe('claude-sonnet-4-5')
+  })
+
+  it('creates the file with owner-only permissions because it can hold keys', () => {
+    const root = scratchRoot()
+    const file = writeConfigFile(root, { apiKeys: { default: 'sk-not-a-real-key' } })
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+  })
+
+  it('keeps persisted keys readable by the loader but owner-only on disk', () => {
+    const root = scratchRoot()
+    writeConfigFile(root, { apiKeys: { default: 'sk-not-a-real-key' } })
+    expect(readConfigFile(root).apiKeys?.default).toBe('sk-not-a-real-key')
+    expect(statSync(configPath(root)).mode & 0o077).toBe(0o000)
+  })
+
+  it('stores the config outside any git-tracked path', () => {
+    const root = scratchRoot()
+    expect(configPath(root).replace(/\\/g, '/')).toContain('/.othrys/config.json')
+  })
+})

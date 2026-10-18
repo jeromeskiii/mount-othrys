@@ -16,6 +16,7 @@ export const COEUS_MODE: TitanModeSpec = {
   toolAccess: ['read', 'write .sisyphus/*.md'],
   toolBlocked: ['write code', 'edit code'],
   writablePaths: ['.sisyphus/'],
+  pythonTools: ['read', 'write', 'list_dir'],
   requiresPlan: true,
   requiresVerification: false,
   temperature: 0.1,

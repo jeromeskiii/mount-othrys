@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import argparse
 import json
 import re
@@ -8,7 +10,8 @@ from pathlib import Path
 
 from coeus import __version__
 from coeus.consultant import Consultant, apply_inquiry_step
-from coeus.llm import CoeusLLM, LLMConfig
+from othrys import LLMConfig
+from coeus.llm import CoeusLLM
 from coeus.state import Draft, DraftStore, Phase, QA
 
 
@@ -29,7 +32,7 @@ def _llm(args: argparse.Namespace) -> CoeusLLM:
     return CoeusLLM(LLMConfig(model=args.model, api_key=args.api_key))
 
 
-def _emit(args: argparse.Namespace, payload: dict, human: str) -> None:
+def _emit(args: argparse.Namespace, payload: dict[str, Any], human: str) -> None:
     if args.json:
         print(json.dumps(payload, indent=2))
     else:
@@ -408,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        return args.func(args)
+        return int(args.func(args))
     except FileNotFoundError as e:
         print(str(e), file=sys.stderr)
         return 2
