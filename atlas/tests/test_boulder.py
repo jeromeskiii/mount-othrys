@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 
 from atlas.boulder import (
     Boulder,
@@ -122,3 +123,25 @@ def test_atlas_verification_rejects_unsafe_command(tmp_path: Path) -> None:
     assert results[-1].passed is False
     assert "Refused" in results[-1].output
     assert not (tmp_path / "escaped.txt").exists()
+
+
+def test_atlas_verification_uses_isolated_runner(tmp_path: Path, monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_run(argv: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append({"argv": argv, **kwargs})
+        return subprocess.CompletedProcess(argv, 0, "Python 3\n", "")
+
+    monkeypatch.setattr("atlas.verifier.run_isolated", fake_run)
+    task = Task(
+        id="safe",
+        phase="Phase 1",
+        title="Safe verification",
+        description="",
+        verifications=[Verification(command="python3 --version")],
+    )
+
+    results = run_verifications(task, tmp_path)
+
+    assert results[-1].passed is True
+    assert calls[0]["argv"] == ("python3", "--version")

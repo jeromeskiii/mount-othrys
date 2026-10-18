@@ -9,6 +9,7 @@ from pathlib import Path
 
 from othrys import DEFAULT_TIMEOUT, MAX_OUTPUT_CHARS
 from othrys.command_policy import parse_command
+from othrys.sandbox import SandboxUnavailableError, run_isolated
 from .boulder import Task, Verification
 from .llm import AtlasLLM
 from .prompts import VERIFIER_SYSTEM, build_verifier_prompt
@@ -42,7 +43,7 @@ def _check_code_integrity(workdir: Path) -> Verification | None:
 
     try:
         cmd = [sys.executable, "-m", "py_compile"] + [str(f.relative_to(workdir)) for f in py_files[:20]]
-        proc = subprocess.run(cmd, capture_output=True, text=True, cwd=str(workdir), timeout=30)
+        proc = run_isolated(cmd, workdir=workdir, timeout=30)
         if proc.returncode != 0:
             return Verification(
                 command="lsp_integrity_check",
@@ -80,11 +81,9 @@ def run_verifications(task: Task, workdir: Path) -> list[Verification]:
             )
             continue
         try:
-            proc = subprocess.run(
+            proc = run_isolated(
                 decision.argv,
-                capture_output=True,
-                text=True,
-                cwd=str(workdir),
+                workdir=workdir,
                 timeout=DEFAULT_TIMEOUT,
                 env={k: v for k, v in os.environ.items() if not k.endswith(("API_KEY", "SECRET", "TOKEN", "PASSWORD"))},
             )
@@ -99,6 +98,15 @@ def run_verifications(task: Task, workdir: Path) -> list[Verification]:
                     description=v.description,
                     passed=(proc.returncode == 0),
                     output=_truncate(output),
+                )
+            )
+        except SandboxUnavailableError as error:
+            out.append(
+                Verification(
+                    command=v.command,
+                    description=v.description,
+                    passed=False,
+                    output=str(error),
                 )
             )
         except subprocess.TimeoutExpired as e:
