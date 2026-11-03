@@ -8,7 +8,7 @@ export {
   CONTEXT_ENV_VAR,
   DIRECTIVE_SEPARATOR,
 } from './engineContext.js'
-export type { EngineContextEnvelope } from './engineContext.js'
+export type { EngineContextEnvelope, TitanRuntimeSettings } from './engineContext.js'
 export { PythonTitanAdapter } from './python-adapter.js'
 export { ThemisAdapter } from './themis-adapter.js'
 export { HeraclesAdapter } from './heracles-adapter.js'

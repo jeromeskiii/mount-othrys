@@ -3,12 +3,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from othrys import LLMConfig
+from othrys.sandbox import SandboxUnavailableError, run_isolated, safe_env
 
 from . import __version__
 from .classifier import classify, RequestType
@@ -87,19 +87,20 @@ def _emit(event: str, payload: dict[str, Any]) -> None:
 
 
 def cmd_session(args: argparse.Namespace) -> None:
+    workdir = _workdir(args)
     if args.sub == "new":
-        s = create_session()
+        s = create_session(workdir=workdir)
         _print({"session": s.session_id, "created": s.created_at}, as_json=args.json)
         return
     if args.sub == "list":
-        sessions = list_sessions()
+        sessions = list_sessions(workdir)
         _print(
             [{"id": s.session_id, "titan": s.titan, "status": s.status, "updated": s.updated_at} for s in sessions],
             as_json=args.json,
         )
         return
     if args.sub == "show":
-        session_obj = load_session(args.session_id)
+        session_obj = load_session(args.session_id, workdir)
         if not session_obj:
             _print({"error": f"Session {args.session_id} not found"}, as_json=args.json)
             sys.exit(1)
@@ -123,7 +124,7 @@ def cmd_ask(args: argparse.Namespace) -> None:
         if not args.session_id:
             _print({"error": "--session requires --session-id"}, as_json=args.json)
             sys.exit(1)
-        session = load_session(args.session_id or "")
+        session = load_session(args.session_id or "", workdir)
         if not session:
             _print({"error": f"Session {args.session_id} not found"}, as_json=args.json)
             sys.exit(1)
@@ -138,7 +139,7 @@ def cmd_ask(args: argparse.Namespace) -> None:
         print(f"  Classification: {req_type.value} — {reason}")
 
     if session:
-        append_message(session, "user", message)
+        append_message(session, "user", message, workdir)
 
     if req_type == RequestType.AMBIGUOUS:
         system = AMBIGUOUS_HANDLER_SYSTEM
@@ -147,7 +148,7 @@ def cmd_ask(args: argparse.Namespace) -> None:
         ambiguous_response = llm.call(system=system, messages=[{"role": "user", "content": prompt}])
         print(f"\n{ambiguous_response}")
         if session:
-            append_message(session, "assistant", ambiguous_response)
+            append_message(session, "assistant", ambiguous_response, workdir)
         return
 
     if args.session and session:
@@ -179,9 +180,19 @@ def cmd_ask(args: argparse.Namespace) -> None:
         if not args.json:
             print(f"\n  Spawning: {' '.join(cmd)}")
         env = {**os.environ, **env_extra, "TALOS_SESSION": session.session_id if session else ""}
-        proc = subprocess.run(
-            cmd, cwd=str(workdir), env=env, capture_output=True, text=True, timeout=600
-        )
+        try:
+            proc = run_isolated(
+                cmd,
+                workdir=workdir,
+                env=safe_env(env, allowed_extra={
+                    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT",
+                    "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS", "TALOS_SESSION", "TALOS_STATE_DIR",
+                }),
+                timeout=600,
+            )
+        except SandboxUnavailableError as error:
+            print(str(error), file=sys.stderr)
+            sys.exit(125)
         print(proc.stdout or "")
         if proc.stderr:
             print(proc.stderr, file=sys.stderr)
@@ -222,7 +233,7 @@ def cmd_ask(args: argparse.Namespace) -> None:
     )
 
     if session:
-        append_message(session, "assistant", result.final_text)
+        append_message(session, "assistant", result.final_text, workdir)
 
     if not args.json:
         print(f"\n{result.final_text}")
@@ -244,7 +255,7 @@ def cmd_todos(args: argparse.Namespace) -> None:
     session = None
 
     if args.session_id:
-        session = load_session(args.session_id)
+        session = load_session(args.session_id, workdir)
         if session:
             orch.todos = _session_todos_to_runtime(session.todos)
 
@@ -254,17 +265,17 @@ def cmd_todos(args: argparse.Namespace) -> None:
             if not args.json:
                 print(f"Added: {t.id} — {t.content}")
             if args.session_id and session:
-                update_todos(session, [t.__dict__ for t in orch.todos])
+                update_todos(session, [t.__dict__ for t in orch.todos], workdir)
 
     elif args.done:
         orch.complete(args.done)
         if args.session_id and session:
-            update_todos(session, [t.__dict__ for t in orch.todos])
+            update_todos(session, [t.__dict__ for t in orch.todos], workdir)
 
     elif args.cancel:
         orch.cancel(args.cancel)
         if args.session_id and session:
-            update_todos(session, [t.__dict__ for t in orch.todos])
+            update_todos(session, [t.__dict__ for t in orch.todos], workdir)
 
     else:
         todos = orch.todos

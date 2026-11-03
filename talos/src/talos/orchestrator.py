@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
+from othrys.sandbox import SandboxUnavailableError, run_isolated, safe_env
+
 
 class TodoStatus(Enum):
     PENDING = "pending"
@@ -103,16 +105,19 @@ class TalosOrchestrator:
         }
         cmd = [bin_map.get(titan, titan), subcommand] + args
         try:
-            proc = subprocess.run(
+            proc = run_isolated(
                 cmd,
-                cwd=str(self.workdir),
-                env={k: v for k, v in os.environ.items() if not k.endswith(("API_KEY", "SECRET", "TOKEN", "PASSWORD"))},
-                capture_output=True,
-                text=True,
+                workdir=self.workdir,
+                env=safe_env(os.environ, allowed_extra={
+                    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT",
+                    "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS", "TALOS_SESSION", "TALOS_STATE_DIR",
+                }),
                 timeout=600,
             )
             output = (proc.stdout or "") + (proc.stderr or "")
             return proc.returncode, output
+        except SandboxUnavailableError as error:
+            return 125, str(error)
         except subprocess.TimeoutExpired as e:
             return 124, f"[TIMEOUT] {e}"
         except FileNotFoundError:

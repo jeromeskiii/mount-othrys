@@ -17,7 +17,7 @@ def add_common_args(parser: ArgumentParser, *, with_api_key: bool = True) -> Non
     parser.add_argument("--workdir", default=".", help="working directory")
     parser.add_argument("--model", default=None, help="model to use")
     if with_api_key:
-        parser.add_argument("--api-key", default=None, help="Anthropic API key")
+        parser.add_argument("--api-key", default=None, help="API key for the selected provider")
     parser.add_argument("--version", action="version", version="%(prog)s 0.1.0")
 
 

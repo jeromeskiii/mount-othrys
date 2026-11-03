@@ -216,15 +216,21 @@ included in the remediation change rather than remaining untracked working-tree 
 1. **Electron/Tauri `contextIsolation` remains an upstream integration risk.** It is outside this
    repository's engine and Python worker path and still needs review in the host application.
 2. **The baseline commit `a265e41` removed a prior process-sandbox layer.** The replacement now
-   routes worker, verification, Talos, and Kronos child processes through the macOS Seatbelt runner,
-   but the profile still permits general host reads; common credential stores are explicitly denied,
-   and further workdir-only read hardening remains desirable.
+   routes verification, Talos, and Kronos child processes through the macOS Seatbelt runner, and
+   worker tools enforce Titan-specific writable roots. The profile still permits general host reads;
+   common credential stores are explicitly denied, and further workdir-only read hardening remains
+   desirable.
 3. **Explicit `--verify` runs target-project scripts inside the sandbox.** This is opt-in and network-
    isolated, but the scripts are still arbitrary code supplied by the target project and should only
    run in a trusted workdir.
-4. **The JavaScript routing-table sync script is executed by tests but is not statically typed.**
-5. **No real-model end-to-end result is part of the local gate.** Provider-backed execution requires
+4. **Run recovery is local and single-process.** The journal now supports inspection, bounded replay,
+   cleanup, cancellation, and restart reconciliation, but it has no distributed lock or heartbeat;
+   concurrent CLI processes using one workdir require operational coordination.
+5. **The JavaScript routing-table sync script is executed by tests but is not statically typed.**
+6. **No real-model end-to-end result is part of the local gate.** Provider-backed execution requires
    credentials and remains an operational verification step outside the deterministic test suite.
+7. **No performance baseline is maintained.** Throughput, concurrency, latency, and resource targets
+   remain deployment-specific and are not established by `check-all.sh`.
 
 The current local validation also runs the command-policy parity gate (20 cases) in both
 `check-all.sh` and CI. Atlas now returns `FAIL` for failed checks and `INCONCLUSIVE` when no

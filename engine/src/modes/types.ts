@@ -40,6 +40,9 @@ export type PythonTool = (typeof PYTHON_TOOLS)[number]
 /** Environment variable carrying the resolved allowlist into a Python worker. */
 export const ALLOWED_TOOLS_ENV_VAR = 'OTHRYS_ALLOWED_TOOLS'
 
+/** Environment variable carrying the enforced write roots into a Python worker. */
+export const WRITABLE_PATHS_ENV_VAR = 'OTHRYS_WRITABLE_PATHS'
+
 export interface TitanConfig {
   mode: TitanMode
   name: string

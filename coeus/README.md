@@ -116,4 +116,4 @@ Every command supports `--json`. A driver agent can:
 ## Model
 
 Defaults to `claude-opus-4-7` with adaptive thinking. Override with `--model`.
-Anthropic SDK only — no OpenAI shims.
+Supports the configured Anthropic or OpenAI provider; the engine defaults to OpenAI.

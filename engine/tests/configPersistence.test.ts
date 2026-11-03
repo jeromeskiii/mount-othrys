@@ -1,6 +1,8 @@
-import { mkdirSync, mkdtempSync, statSync, writeFileSync, rmSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   configPath,
@@ -20,11 +22,30 @@ import {
  */
 
 const created: string[] = []
+const engineRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 function scratchRoot(): string {
   const dir = mkdtempSync(join(tmpdir(), 'othrys-config-'))
   created.push(dir)
   return dir
+}
+
+function runConfigWriter(root: string, key: string): Promise<void> {
+  const configModule = join(engineRoot, 'dist', 'config.js')
+  const script = [
+    `import { writeConfigFile } from ${JSON.stringify(configModule)};`,
+    `writeConfigFile(${JSON.stringify(root)}, { apiKeys: { ${JSON.stringify(key)}: 'present' } });`,
+  ].join('\n')
+  return new Promise((resolveResult, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', script], { stdio: 'pipe' })
+    let stderr = ''
+    child.stderr.on('data', chunk => { stderr += chunk.toString() })
+    child.on('error', reject)
+    child.on('close', code => {
+      if (code === 0) resolveResult()
+      else reject(new Error(`config writer exited ${code}: ${stderr}`))
+    })
+  })
 }
 
 afterEach(() => {
@@ -36,7 +57,8 @@ afterEach(() => {
 describe('engine config persistence (D-9)', () => {
   it('returns pure defaults when nothing is persisted', () => {
     const root = scratchRoot()
-    expect(loadConfig({ rootDir: root }).defaultModel).toBe('claude-sonnet-4-5')
+    expect(loadConfig({ rootDir: root }).provider).toBe('openai')
+    expect(loadConfig({ rootDir: root }).defaultModel).toBe('gpt-4o-mini')
   })
 
   it('round-trips a setting across independent loads', () => {
@@ -84,8 +106,8 @@ describe('engine config persistence (D-9)', () => {
     })
     const config = loadConfig({ rootDir: root })
     expect(config.timeout).toBe(600)
-    expect(config.maxTokens).toBe(64_000)
-    expect(config.defaultModel).toBe('claude-sonnet-4-5')
+    expect(config.maxTokens).toBe(16_000)
+    expect(config.defaultModel).toBe('gpt-4o-mini')
   })
 
   it('ignores a corrupt config file rather than failing to start', () => {
@@ -94,7 +116,7 @@ describe('engine config persistence (D-9)', () => {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'config.json'), '{ not json')
     expect(() => loadConfig({ rootDir: root })).not.toThrow()
-    expect(loadConfig({ rootDir: root }).defaultModel).toBe('claude-sonnet-4-5')
+    expect(loadConfig({ rootDir: root }).defaultModel).toBe('gpt-4o-mini')
   })
 
   it('creates the file with owner-only permissions because it can hold keys', () => {
@@ -108,6 +130,38 @@ describe('engine config persistence (D-9)', () => {
     writeConfigFile(root, { apiKeys: { default: 'sk-not-a-real-key' } })
     expect(readConfigFile(root).apiKeys?.default).toBe('sk-not-a-real-key')
     expect(statSync(configPath(root)).mode & 0o077).toBe(0o000)
+  })
+
+  it('repairs permissions when an existing config file is too broad', () => {
+    const root = scratchRoot()
+    const file = writeConfigFile(root, { defaultModel: 'first' })
+    chmodSync(file, 0o644)
+
+    writeConfigFile(root, { apiKeys: { default: 'sk-not-a-real-key' } })
+
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+  })
+
+  it('serializes concurrent writes and never exposes a partial JSON file', async () => {
+    const root = scratchRoot()
+    writeConfigFile(root, { defaultModel: 'first' })
+    execFileSync('npm', ['run', 'build'], { cwd: engineRoot, stdio: 'pipe' })
+
+    const lock = `${configPath(root)}.lock`
+    writeFileSync(lock, 'held')
+    const waitingWriter = runConfigWriter(root, 'waiting')
+    await new Promise(resolveResult => setTimeout(resolveResult, 50))
+    rmSync(lock)
+    await waitingWriter
+
+    await Promise.all(Array.from({ length: 8 }, (_, index) => runConfigWriter(root, `worker-${index}`)))
+    const persisted = readConfigFile(root)
+    expect(Object.keys(persisted.apiKeys ?? {})).toEqual(expect.arrayContaining([
+      'waiting',
+      ...Array.from({ length: 8 }, (_, index) => `worker-${index}`),
+    ]))
+    expect(() => JSON.parse(readFileSync(configPath(root), 'utf8'))).not.toThrow()
+    expect(existsSync(`${configPath(root)}.lock`)).toBe(false)
   })
 
   it('stores the config outside any git-tracked path', () => {

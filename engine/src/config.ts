@@ -1,8 +1,20 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { resolve, dirname } from 'node:path'
 
 export interface EngineConfig {
   rootDir: string
+  provider: 'anthropic' | 'openai'
   defaultModel: string
   apiKeys: Record<string, string>
   pythonVenvs: Record<string, string>
@@ -13,11 +25,12 @@ export interface EngineConfig {
 
 const DEFAULT_CONFIG: EngineConfig = {
   rootDir: resolve(import.meta.dirname, '../../'),
-  defaultModel: 'claude-sonnet-4-5',
+  provider: 'openai',
+  defaultModel: 'gpt-4o-mini',
   apiKeys: {},
   pythonVenvs: {},
   thinkingBudget: 32_000,
-  maxTokens: 64_000,
+  maxTokens: 16_000,
   timeout: 600,
 }
 
@@ -36,6 +49,40 @@ export function configPath(rootDir: string): string {
 }
 
 const NUMERIC_KEYS = ['thinkingBudget', 'maxTokens', 'timeout'] as const
+const CONFIG_LOCK_TIMEOUT_MS = 10_000
+const CONFIG_LOCK_WAIT_MS = 10
+
+function waitForConfigLock(): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, CONFIG_LOCK_WAIT_MS)
+}
+
+function withConfigLock<T>(file: string, action: () => T): T {
+  const lock = `${file}.lock`
+  const started = Date.now()
+  let acquired = false
+
+  while (!acquired) {
+    try {
+      const descriptor = openSync(lock, 'wx', 0o600)
+      closeSync(descriptor)
+      acquired = true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error
+      }
+      if (Date.now() - started >= CONFIG_LOCK_TIMEOUT_MS) {
+        throw new Error(`Timed out waiting for configuration lock: ${lock}`)
+      }
+      waitForConfigLock()
+    }
+  }
+
+  try {
+    return action()
+  } finally {
+    rmSync(lock, { force: true })
+  }
+}
 
 function coerce(raw: unknown): Partial<EngineConfig> {
   if (typeof raw !== 'object' || raw === null) {
@@ -44,6 +91,9 @@ function coerce(raw: unknown): Partial<EngineConfig> {
   const value = raw as Record<string, unknown>
   const out: Partial<EngineConfig> = {}
 
+  if (value.provider === 'anthropic' || value.provider === 'openai') {
+    out.provider = value.provider
+  }
   if (typeof value.defaultModel === 'string' && value.defaultModel.trim()) {
     out.defaultModel = value.defaultModel.trim()
   }
@@ -94,8 +144,26 @@ export function writeConfigFile(rootDir: string, patch: Partial<EngineConfig>): 
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
   }
-  const merged = { ...readConfigFile(rootDir), ...coerce(patch) }
-  writeFileSync(file, `${JSON.stringify(merged, null, 2)}\n`, { mode: 0o600 })
+  chmodSync(dir, 0o700)
+  withConfigLock(file, () => {
+    const persisted = readConfigFile(rootDir)
+    const incoming = coerce(patch)
+    const merged = {
+      ...persisted,
+      ...incoming,
+      apiKeys: { ...persisted.apiKeys, ...incoming.apiKeys },
+      pythonVenvs: { ...persisted.pythonVenvs, ...incoming.pythonVenvs },
+    }
+    const temporary = `${file}.tmp.${process.pid}.${randomUUID()}`
+    try {
+      writeFileSync(temporary, `${JSON.stringify(merged, null, 2)}\n`, { mode: 0o600 })
+      chmodSync(temporary, 0o600)
+      renameSync(temporary, file)
+      chmodSync(file, 0o600)
+    } finally {
+      rmSync(temporary, { force: true })
+    }
+  })
   return file
 }
 

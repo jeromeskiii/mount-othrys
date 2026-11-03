@@ -181,6 +181,9 @@ findings above.
 
 ## 9. Remaining risks
 
+> Historical snapshot: this list records the state on 2026-10-18. Current status is maintained in
+> [`docs/REMEDIATION.md`](REMEDIATION.md) and [`docs/CI-GUARDRAIL.md`](CI-GUARDRAIL.md).
+
 Carried forward, unchanged by this cycle:
 
 1. `contextIsolation` is still off in the Electron/Tauri surface — upstream.

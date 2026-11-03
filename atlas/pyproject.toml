@@ -19,7 +19,7 @@ atlas = "atlas.cli:main"
 # extra that includes mypy, pip exits 0, the workflow's `||` fallback never
 # runs, and the typecheck step dies with `mypy: command not found` (exit 127).
 # types-PyYAML is needed because atlas/boulder.py imports yaml under mypy.
-dev = ["pytest", "mypy", "types-PyYAML"]
+dev = ["pytest", "mypy==1.20.2", "types-PyYAML"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/atlas"]

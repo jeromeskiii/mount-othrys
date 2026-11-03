@@ -1,10 +1,9 @@
 import { spawn } from 'node:child_process'
-import { TitanConfig, TitanMode, ALLOWED_TOOLS_ENV_VAR } from '../modes/types.js'
+import { TitanConfig, TitanMode, ALLOWED_TOOLS_ENV_VAR, WRITABLE_PATHS_ENV_VAR } from '../modes/types.js'
 import { TitanInput, TitanOutput } from './types.js'
 import { CONTEXT_ENV_VAR, serializeEngineContext } from './engineContext.js'
+import type { TitanRuntimeSettings } from './engineContext.js'
 import { resolveAllowedTools } from '../workflow/tool-guard.js'
-
-const SPAWN_TIMEOUT_MS = 600_000
 
 export interface PythonBridgeOptions {
   pythonBinary: string
@@ -20,11 +19,12 @@ function resolveVenvPath(titan: TitanConfig, rootDir: string, venvs: Record<stri
   if (titan.pythonBinary) {
     return titan.pythonBinary
   }
-  const venvPath = venvs[titan.mode]
+  const workerName = titan.pythonModule ?? titan.mode
+  const venvPath = venvs[workerName]
   if (venvPath) {
     return venvPath
   }
-  const titanDir = titan.name.toLowerCase()
+  const titanDir = titan.pythonModule ?? titan.name.toLowerCase()
   return `${rootDir}/${titanDir}/.venv/bin/python`
 }
 
@@ -56,6 +56,7 @@ export function buildTitanInvocation(
   rootDir: string,
   venvs: Record<string, string>,
   apiKeys: Record<string, string>,
+  runtimeSettings: TitanRuntimeSettings = {},
 ): TitanInvocation {
   const pythonBin = resolveVenvPath(titan, rootDir, venvs)
   const args: string[] = ['-m', titan.pythonModule ?? titan.mode, '--json']
@@ -80,8 +81,18 @@ export function buildTitanInvocation(
   if (apiKeys['anthropic'] || apiKeys['ANTHROPIC_API_KEY']) {
     env.ANTHROPIC_API_KEY = apiKeys['anthropic'] ?? apiKeys['ANTHROPIC_API_KEY']
   }
+  const provider = runtimeSettings.provider
+  if (provider) {
+    env.OTHRYS_PROVIDER = provider
+    const providerKey = provider === 'openai'
+      ? (apiKeys['openai'] ?? apiKeys['OPENAI_API_KEY'] ?? apiKeys['default'] ?? process.env.OPENAI_API_KEY)
+      : (apiKeys['anthropic'] ?? apiKeys['ANTHROPIC_API_KEY'] ?? apiKeys['default'] ?? process.env.ANTHROPIC_API_KEY)
+    if (providerKey) {
+      env[provider === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'] = providerKey
+    }
+  }
 
-  const titanDir = titan.name.toLowerCase()
+  const titanDir = titan.pythonModule ?? titan.name.toLowerCase()
   const titanSrc = `${rootDir}/${titanDir}/src`
   const othrysSrc = `${rootDir}/othrys/src`
   const existingPp = process.env.PYTHONPATH ? `:${process.env.PYTHONPATH}` : ''
@@ -89,12 +100,23 @@ export function buildTitanInvocation(
 
   // MF-1: hand the routed mode identity to the worker. `othrys.llm.BaseLLM`
   // reads this and prepends the engine directive to the Titan's own prompt.
-  env[CONTEXT_ENV_VAR] = serializeEngineContext(titan, input)
+  env[CONTEXT_ENV_VAR] = serializeEngineContext(titan, input, runtimeSettings)
+
+  // Kronos persists campaign state. Engine-launched workers may only write
+  // inside the mission workdir, so keep this state within the sandbox scope.
+  // Direct Kronos invocations retain their historical home-directory default.
+  if (titan.mode === TitanMode.KRONOS && input.workdir) {
+    env.OTHRYS_STATE_DIR = `${input.workdir}/.sisyphus`
+  }
+  if (titan.pythonModule === 'talos' && input.workdir) {
+    env.TALOS_STATE_DIR = `${input.workdir}/.sisyphus/talos-sessions`
+  }
 
   // D-3: pin the worker's tool allowlist. Taken from the registry, never from
   // the request, and always present — the worker treats its absence as
   // "unrestricted", so an omitted variable would silently re-open the hole.
   env[ALLOWED_TOOLS_ENV_VAR] = resolveAllowedTools(titan.mode).join(',')
+  env[WRITABLE_PATHS_ENV_VAR] = titan.writablePaths.join(',')
 
   return { pythonBin, args, env, cwd: input.workdir ?? rootDir }
 }
@@ -105,13 +127,23 @@ export async function spawnPythonTitan(
   rootDir: string,
   venvs: Record<string, string>,
   apiKeys: Record<string, string>,
+  runtimeSettings: TitanRuntimeSettings = {},
 ): Promise<TitanOutput> {
-  const { pythonBin, args, env, cwd } = buildTitanInvocation(titan, input, rootDir, venvs, apiKeys)
+  const { pythonBin, args, env, cwd } = buildTitanInvocation(
+    titan,
+    input,
+    rootDir,
+    venvs,
+    apiKeys,
+    runtimeSettings,
+  )
 
   return new Promise((resolveResult) => {
     let stdout = ''
     let stderr = ''
-    let killed = false
+    let timedOut = false
+    let cancelled = false
+    let settled = false
 
     const proc = spawn(pythonBin, args, {
       cwd,
@@ -119,10 +151,30 @@ export async function spawnPythonTitan(
       stdio: ['pipe', 'pipe', 'pipe'],
     })
 
+    const timeoutMs = Math.max(1, Math.floor((runtimeSettings.timeoutSeconds ?? 600) * 1000))
     const timeoutHandle = setTimeout(() => {
-      killed = true
+      timedOut = true
       proc.kill('SIGKILL')
-    }, SPAWN_TIMEOUT_MS)
+    }, timeoutMs)
+
+    const abort = (): void => {
+      cancelled = true
+      proc.kill('SIGKILL')
+    }
+
+    const finish = (result: TitanOutput): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeoutHandle)
+      input.signal?.removeEventListener('abort', abort)
+      resolveResult(result)
+    }
+
+    if (input.signal?.aborted) {
+      abort()
+    } else {
+      input.signal?.addEventListener('abort', abort, { once: true })
+    }
 
     proc.stdout?.on('data', (chunk) => {
       stdout += chunk.toString()
@@ -133,8 +185,7 @@ export async function spawnPythonTitan(
     })
 
     proc.on('error', (err) => {
-      clearTimeout(timeoutHandle)
-      resolveResult({
+      finish({
         output: err.message,
         metadata: { mode: titan.mode, error: err.name },
         passed: false,
@@ -143,10 +194,19 @@ export async function spawnPythonTitan(
     })
 
     proc.on('close', (exitCode, signal) => {
-      clearTimeout(timeoutHandle)
-      if (killed || signal === 'SIGKILL') {
-        resolveResult({
-          output: `Titan timed out after ${SPAWN_TIMEOUT_MS / 1000}s`,
+      if (cancelled) {
+        finish({
+          output: 'Titan run cancelled',
+          metadata: { mode: titan.mode, exitCode: -1, cancelled: true },
+          passed: false,
+          status: 'failed',
+          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run was cancelled' }],
+        })
+        return
+      }
+      if (timedOut || signal === 'SIGKILL') {
+        finish({
+          output: `Titan timed out after ${timeoutMs / 1000}s`,
           metadata: { mode: titan.mode, exitCode: -1, timedOut: true },
           passed: false,
           checks: [{ name: 'spawn', passed: false, detail: 'Process timed out' }],
@@ -156,7 +216,7 @@ export async function spawnPythonTitan(
 
       if (exitCode !== 0 && exitCode !== null) {
         if (exitCode === 127) {
-          resolveResult({
+          finish({
             output: `Titan binary not found: ${pythonBin}`,
             metadata: { mode: titan.mode, exitCode: 127, binary: pythonBin },
             passed: false,
@@ -165,7 +225,7 @@ export async function spawnPythonTitan(
           return
         }
 
-        resolveResult({
+        finish({
           output: stdout.trim() || `Titan failed (exit code ${exitCode})`,
           metadata: { mode: titan.mode, exitCode, stderr: stderr.trim() },
           passed: false,
@@ -176,12 +236,12 @@ export async function spawnPythonTitan(
 
       const output = stdout.trim()
       if (!output) {
-        resolveResult({
+        finish({
           output: stderr.trim() || 'No output from Titan',
           metadata: { mode: titan.mode, exitCode: 0, stderr: stderr.trim() },
-          passed: true,
-          status: 'completed',
-          checks: [],
+          passed: false,
+          status: 'failed',
+          checks: [{ name: 'output', passed: false, detail: 'Titan exited successfully without producing a result' }],
         })
         return
       }
@@ -191,7 +251,7 @@ export async function spawnPythonTitan(
         if (parsed && typeof parsed === 'object' && 'output' in parsed) {
           const nestedOutput = typeof parsed.output === 'string' ? parsed.output : undefined
           const intermediate = nestedOutput ? parsedWorkflowStatus(nestedOutput) : undefined
-          resolveResult({
+          finish({
             output: parsed.output ?? String(output),
             metadata: parsed.metadata ?? { mode: titan.mode },
             passed: intermediate ? false : (parsed.passed ?? true),
@@ -208,7 +268,7 @@ export async function spawnPythonTitan(
 
       if (typeof parsedWorkflowStatus(output) === 'string') {
         const status = parsedWorkflowStatus(output)
-        resolveResult({
+        finish({
           output,
           metadata: { mode: titan.mode, exitCode: 0 },
           passed: false,
@@ -218,7 +278,7 @@ export async function spawnPythonTitan(
         return
       }
 
-      resolveResult({
+      finish({
         output,
         metadata: { mode: titan.mode, exitCode: 0 },
         passed: true,

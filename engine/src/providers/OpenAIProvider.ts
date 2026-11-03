@@ -4,6 +4,7 @@ interface OpenAIProviderOptions {
   apiKey: string
   baseUrl?: string
   defaultModel?: string
+  timeoutMs?: number
 }
 
 interface OpenAIResponse {
@@ -21,11 +22,13 @@ export class OpenAIProvider implements LLMProvider {
   private apiKey: string
   private baseUrl: string
   private defaultModel: string
+  private timeoutMs: number
 
   constructor(options: OpenAIProviderOptions) {
     this.apiKey = options.apiKey
     this.baseUrl = options.baseUrl ?? 'https://api.openai.com/v1'
     this.defaultModel = options.defaultModel ?? 'gpt-4o-mini'
+    this.timeoutMs = Math.max(1, options.timeoutMs ?? 120_000)
   }
 
   async complete(request: LLMRequest): Promise<LLMResponse> {
@@ -33,12 +36,15 @@ export class OpenAIProvider implements LLMProvider {
       throw new Error('OPENAI_API_KEY is required for the OpenAI provider')
     }
     const model = request.model ?? this.defaultModel
+    const timeoutSignal = AbortSignal.timeout(this.timeoutMs)
+    const signal = request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${this.apiKey}`,
         'content-type': 'application/json',
       },
+      signal,
       body: JSON.stringify({
         model,
         messages: request.messages,

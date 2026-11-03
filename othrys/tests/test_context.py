@@ -60,6 +60,7 @@ def test_engine_envelope_round_trips() -> None:
             "mode": "iapetus",
             "phase": "execute",
             "systemPrompt": "You are Iapetus.",
+            "provider": "openai",
             "model": "claude-x",
             "maxTokens": 2048,
             "thinkingBudget": 4096,
@@ -69,10 +70,11 @@ def test_engine_envelope_round_trips() -> None:
 
     context = parse_context(raw)
 
-    assert (context.mode, context.phase, context.system_prompt) == (
+    assert (context.mode, context.phase, context.system_prompt, context.provider) == (
         "iapetus",
         "execute",
         "You are Iapetus.",
+        "openai",
     )
     assert (
         context.model,
@@ -87,7 +89,8 @@ def test_apply_to_only_overrides_supplied_fields() -> None:
 
     assert parse_context(None).apply_to(base) == base
 
-    overridden = parse_context('{"model": "claude-x", "maxTokens": 100}').apply_to(base)
+    overridden = parse_context('{"provider": "openai", "model": "claude-x", "maxTokens": 100}').apply_to(base)
+    assert overridden.provider == "openai"
     assert overridden.model == "claude-x"
     assert overridden.max_tokens == 100
     assert overridden.temperature == 0.1, "unsupplied fields keep the Titan's own value"

@@ -51,24 +51,24 @@ def test_delegation_prompt_structure():
     assert "FastAPI app at /tmp/smoke" in prompt
 
 
-def test_session_create_and_load():
+def test_session_create_and_load(tmp_path):
     from talos.session import create_session, load_session, delete_session, list_sessions
-    import time
-    s = create_session(titan="coeus", objective="test plan")
+    s = create_session(titan="coeus", objective="test plan", workdir=tmp_path)
     assert s.session_id.startswith("session_")
     assert s.titan == "coeus"
     assert s.objective == "test plan"
     assert s.status == "active"
 
-    loaded = load_session(s.session_id)
+    loaded = load_session(s.session_id, tmp_path)
     assert loaded is not None
     assert loaded.session_id == s.session_id
 
-    all_sessions = list_sessions()
+    all_sessions = list_sessions(tmp_path)
     assert any(sess.session_id == s.session_id for sess in all_sessions)
+    assert (tmp_path / ".sisyphus" / "talos-sessions" / f"{s.session_id}.json").exists()
 
-    delete_session(s.session_id)
-    assert load_session(s.session_id) is None
+    delete_session(s.session_id, tmp_path)
+    assert load_session(s.session_id, tmp_path) is None
 
 
 def test_orchestrator_todo_lifecycle():

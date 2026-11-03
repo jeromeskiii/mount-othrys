@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -34,6 +34,14 @@ describe('engine build contract', () => {
       ]) {
         expect(existsSync(join(engineRoot, artefact)), artefact).toBe(true)
       }
+
+      const packageJson = JSON.parse(readFileSync(join(engineRoot, 'package.json'), 'utf8'))
+      expect(packageJson.files).toContain('dist')
+      const packed = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], {
+        cwd: engineRoot,
+        encoding: 'utf8',
+      }))[0]
+      expect(packed.files.some((file: { path: string }) => file.path === 'dist/cli.js')).toBe(true)
     },
   )
 })

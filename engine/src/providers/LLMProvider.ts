@@ -9,6 +9,7 @@ export interface LLMRequest {
   temperature?: number
   maxTokens?: number
   metadata?: Record<string, unknown>
+  signal?: AbortSignal
 }
 
 export interface LLMResponse {

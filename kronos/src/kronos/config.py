@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,6 +12,7 @@ from dotenv import load_dotenv
 
 DEFAULT_CONFIG_PATH = Path.cwd() / ".sisyphus" / "kronos.yaml"
 KRONOS_HOME = Path.home() / ".sisyphus" / "kronos"
+CONFIG_LOCK_TIMEOUT = 10.0
 
 
 def _load_env() -> None:
@@ -76,5 +79,32 @@ def save_config(config: KronosConfig, path: Path | None = None) -> None:
     # API key is never persisted to disk — load from environment only.
     if config.titan_overrides:
         data["titan_overrides"] = config.titan_overrides
-    with open(config_path, "w") as f:
-        yaml.dump(data, f, default_flow_style=False)
+    lock_path = config_path.with_name(f"{config_path.name}.lock")
+    deadline = time.monotonic() + CONFIG_LOCK_TIMEOUT
+    while True:
+        try:
+            descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(descriptor)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for configuration lock: {lock_path}")
+            time.sleep(0.01)
+
+    temporary_path: str | None = None
+    try:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=f".{config_path.name}.",
+            suffix=".tmp",
+            dir=config_path.parent,
+            text=True,
+        )
+        with os.fdopen(descriptor, "w") as handle:
+            yaml.safe_dump(data, handle, default_flow_style=False)
+        os.chmod(temporary_path, 0o600)
+        os.replace(temporary_path, config_path)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            Path(temporary_path).unlink(missing_ok=True)
+        lock_path.unlink(missing_ok=True)

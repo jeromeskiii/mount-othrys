@@ -5,6 +5,7 @@ from .config import DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_TEMPERATURE, DEFA
 
 @dataclass
 class LLMConfig:
+    provider: str | None = None
     model: str = DEFAULT_MODEL
     max_tokens: int = DEFAULT_MAX_TOKENS
     thinking_budget: int = DEFAULT_THINKING_BUDGET

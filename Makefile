@@ -2,6 +2,7 @@
 
 PYTHONPATH := othrys/src:atlas/src:coeus/src:iapetus/src:talos/src:kronos/src
 PY_TITANS := atlas coeus iapetus talos kronos
+PYTHON_BIN := $(if $(wildcard iapetus/.venv/bin/python),$(abspath iapetus/.venv/bin/python),python3)
 
 all: check
 
@@ -19,7 +20,7 @@ typecheck-ts:
 	cd heracles && npx tsc --noEmit
 
 typecheck-py:
-	PYTHONPATH=$(PYTHONPATH) python3 -m mypy othrys/src atlas/src coeus/src iapetus/src talos/src kronos/src
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON_BIN) -m mypy othrys/src atlas/src coeus/src iapetus/src talos/src kronos/src
 
 # Mirrors CI's `python-titans` job: mypy from inside each package directory so
 # that package's own [tool.mypy] settings (several are `strict = true`) apply.
@@ -28,7 +29,7 @@ typecheck-py:
 typecheck-py-strict:
 	@for t in $(PY_TITANS); do \
 		echo "  mypy (strict) $$t"; \
-		( cd $$t && PYTHONPATH=src:../othrys/src:../atlas/src:../coeus/src:../iapetus/src:../talos/src:../kronos/src python3 -m mypy src ) || exit 1; \
+		( cd $$t && PYTHONPATH=src:../othrys/src:../atlas/src:../coeus/src:../iapetus/src:../talos/src:../kronos/src $(PYTHON_BIN) -m mypy src ) || exit 1; \
 	done
 
 typecheck: typecheck-ts typecheck-py typecheck-py-strict
@@ -39,7 +40,7 @@ test-ts:
 	cd heracles && npm test -- --run
 
 test-py:
-	PYTHONPATH=$(PYTHONPATH) python3 -m pytest -q othrys/tests atlas/tests coeus/tests iapetus/tests talos/tests kronos/tests
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON_BIN) -m pytest -q othrys/tests atlas/tests coeus/tests iapetus/tests talos/tests kronos/tests
 
 test: test-ts test-py
 

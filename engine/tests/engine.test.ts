@@ -1,11 +1,13 @@
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ModeEngine } from '../src/engine/ModeEngine'
 import { EventBus } from '../src/engine/EventBus'
 import { TitanMode, WorkflowPhase } from '../src/modes/types'
 import type { TitanAdapter, TitanInput, TitanOutput } from '../src/adapters/types'
+import { FileRunJournal } from '../src/storage/RunJournal'
 
 class FakeAdapter implements TitanAdapter {
   name = 'Fake Talos'
@@ -128,7 +130,104 @@ describe('ModeEngine', () => {
 
     const result = await engine.run('hello', { workdir, verifyTarget: true })
 
-    expect(result.verification.passed).toBe(true)
-    await expect(readFile(marker, 'utf8')).resolves.toBe('ran')
+    const isolated = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
+    expect(result.verification.passed).toBe(isolated)
+    if (isolated) {
+      await expect(readFile(marker, 'utf8')).resolves.toBe('ran')
+    } else {
+      await expect(readFile(marker, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    }
+  })
+
+  it('fails closed when --verify discovers no checks', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-empty-verify-'))
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+    const result = await engine.run('hello', { workdir, verifyTarget: true })
+
+    expect(result.verification.passed).toBe(false)
+    expect(result.status).toBe('failed')
+    expect(result.verification.checks[0]?.detail).toContain('No verification checks')
+  })
+
+  it('marks a completed adapter as failed when target verification fails', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-failed-verify-'))
+    await writeFile(join(workdir, 'package.json'), JSON.stringify({
+      scripts: { test: 'node -e "process.exit(3)"' },
+    }))
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+    const result = await engine.run('hello', { workdir, verifyTarget: true })
+
+    expect(result.verification.passed).toBe(false)
+    expect(result.status).toBe('failed')
+  })
+
+  it('records the workflow lifecycle when a journal is supplied', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-run-journal-'))
+    const journal = new FileRunJournal(workdir)
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd(), workdir, journal })
+
+    const result = await engine.run('hello')
+    const records = await journal.list()
+
+    expect(result.metadata.runId).toMatch(/^run_/)
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({ status: 'completed', prompt: 'hello', mode: 'talos' })
+  })
+
+  it('records an adapter failure instead of leaving a run active', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-run-failure-'))
+    const journal = new FileRunJournal(workdir)
+    const failingAdapter: TitanAdapter = {
+      name: 'Failing Talos',
+      mode: TitanMode.TALOS,
+      async execute(): Promise<TitanOutput> {
+        throw new Error('provider unavailable')
+      },
+    }
+    const engine = new ModeEngine({
+      adapters: new Map([[TitanMode.TALOS, failingAdapter]]),
+      rootDir: process.cwd(),
+      workdir,
+      journal,
+    })
+
+    await expect(engine.run('hello')).rejects.toThrow('provider unavailable')
+    const records = await journal.list()
+
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({ status: 'failed', error: 'provider unavailable' })
+  })
+
+  it('retries only transient worker failures when requested', async () => {
+    let calls = 0
+    const adapter: TitanAdapter = {
+      name: 'Retrying Talos',
+      mode: TitanMode.TALOS,
+      async execute(): Promise<TitanOutput> {
+        calls += 1
+        if (calls === 1) {
+          return {
+            output: 'temporary worker failure',
+            metadata: { transient: true },
+            passed: false,
+            status: 'failed',
+            checks: [{ name: 'spawn', passed: false, detail: 'worker temporarily unavailable' }],
+          }
+        }
+        return { output: 'recovered', metadata: {}, passed: true, checks: [], status: 'completed' }
+      },
+    }
+    const engine = new ModeEngine({ adapters: new Map([[TitanMode.TALOS, adapter]]), rootDir: process.cwd() })
+
+    const result = await engine.run('hello', { maxAttempts: 2, retryDelayMs: 0 })
+
+    expect(calls).toBe(2)
+    expect(result.output).toBe('recovered')
+    expect(result.metadata.attempts).toBe(2)
   })
 })

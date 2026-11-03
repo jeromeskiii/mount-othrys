@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Final
 
 from .command_policy import parse_command
-from .sandbox import SandboxUnavailableError, run_isolated
+from .sandbox import SandboxUnavailableError, run_isolated, safe_env
 
 
 MAX_OUTPUT_CHARS = 16_000
@@ -17,18 +17,14 @@ ALL_TOOLS: Final = frozenset({"bash", "read", "write", "edit", "list_dir"})
 
 #: Engine-set variable carrying the Titan's resolved tool allowlist (D-3).
 ALLOWED_TOOLS_ENV_VAR: Final = "OTHRYS_ALLOWED_TOOLS"
-
-_ALLOWED_ENV_VARS = frozenset({
-    "PATH", "HOME", "LANG", "LC_ALL", "SHELL", "USER", "LOGNAME",
-    "TMPDIR", "TERM", "PWD", "PYTHONPATH", "VIRTUAL_ENV", "NODE_PATH",
-})
-
+WRITABLE_PATHS_ENV_VAR: Final = "OTHRYS_WRITABLE_PATHS"
 
 @dataclass
 class ToolContext:
     workdir: Path
     timeout: int = DEFAULT_TIMEOUT
     allowed_tools: frozenset[str] = ALL_TOOLS
+    writable_paths: tuple[str, ...] = (".",)
 
     @classmethod
     def from_env(
@@ -48,10 +44,12 @@ class ToolContext:
         ignored, because silently falling back would re-open the hole the
         variable exists to close.
         """
+        writable_paths = writable_roots_from_env(workdir)
         return cls(
             workdir=workdir,
             timeout=timeout,
             allowed_tools=narrow_by_env(package_default),
+            writable_paths=writable_paths,
         )
 
 
@@ -73,6 +71,30 @@ def narrow_by_env(package_default: frozenset[str]) -> frozenset[str]:
             f"{sorted(unknown)}; known tools are {sorted(ALL_TOOLS)}"
         )
     return requested & package_default
+
+
+def writable_roots_from_env(workdir: Path) -> tuple[str, ...]:
+    """Resolve engine-provided write roots without changing direct CLI defaults."""
+    raw = os.environ.get(WRITABLE_PATHS_ENV_VAR)
+    if raw is None or not raw.strip():
+        return (".",)
+
+    roots: list[str] = []
+    for part in raw.split(","):
+        root = part.strip()
+        if not root:
+            continue
+        candidate = Path(root)
+        if candidate.is_absolute() or ".." in candidate.parts:
+            raise ValueError(f"{WRITABLE_PATHS_ENV_VAR} contains an unsafe path: {root}")
+        resolved = (workdir / candidate).resolve()
+        try:
+            resolved.relative_to(workdir.resolve())
+        except ValueError as error:
+            raise ValueError(f"{WRITABLE_PATHS_ENV_VAR} escapes the workdir: {root}") from error
+        roots.append(root or ".")
+
+    return tuple(roots) or (".",)
 
 
 def _truncate(s: str, limit: int = MAX_OUTPUT_CHARS) -> str:
@@ -99,8 +121,20 @@ def _under_workdir(ctx: ToolContext, p: Path) -> bool:
         return False
 
 
+def _under_write_scope(ctx: ToolContext, p: Path) -> bool:
+    resolved = p.resolve()
+    workdir = ctx.workdir.resolve()
+    if not _under_workdir(ctx, resolved):
+        return False
+    return any(
+        resolved == (workdir / root).resolve()
+        or (workdir / root).resolve() in resolved.parents
+        for root in ctx.writable_paths
+    )
+
+
 def _safe_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k in _ALLOWED_ENV_VARS}
+    return safe_env()
 
 
 def tool_specs(ctx: ToolContext | None = None) -> list[dict]:
@@ -211,6 +245,7 @@ def _run_bash(ctx: ToolContext, args: dict) -> tuple[str, bool]:
             workdir=ctx.workdir,
             timeout=timeout,
             env=_safe_env(),
+            write_paths=tuple((ctx.workdir / root).resolve() for root in ctx.writable_paths),
         )
     except SandboxUnavailableError as error:
         return str(error), True
@@ -242,8 +277,8 @@ def _do_read(ctx: ToolContext, args: dict) -> tuple[str, bool]:
 
 def _do_write(ctx: ToolContext, args: dict) -> tuple[str, bool]:
     p = _resolve(ctx, args["path"])
-    if not _under_workdir(ctx, p):
-        return f"Refused: {p} is outside workdir {ctx.workdir}", True
+    if not _under_write_scope(ctx, p):
+        return f"Refused: {p} is outside the writable scope for {ctx.workdir}", True
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + f".tmp.{os.getpid()}")
     tmp.write_text(args["content"])
@@ -253,8 +288,8 @@ def _do_write(ctx: ToolContext, args: dict) -> tuple[str, bool]:
 
 def _do_edit(ctx: ToolContext, args: dict) -> tuple[str, bool]:
     p = _resolve(ctx, args["path"])
-    if not _under_workdir(ctx, p):
-        return f"Refused: {p} is outside workdir {ctx.workdir}", True
+    if not _under_write_scope(ctx, p):
+        return f"Refused: {p} is outside the writable scope for {ctx.workdir}", True
     if not p.exists():
         return f"Not found: {p}", True
     text = p.read_text()

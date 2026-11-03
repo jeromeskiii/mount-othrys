@@ -15,10 +15,12 @@ from .llm import KronosLLM
 from .registry import get_titan, list_titans
 from .router import route, route_explicit
 from .storage import FortressStore
+from othrys.sandbox import SandboxUnavailableError, run_isolated, safe_env
 
 
 def _get_store() -> FortressStore:
-    db_path = Path.home() / ".sisyphus" / "fortress.db"
+    state_dir = os.environ.get("OTHRYS_STATE_DIR")
+    db_path = (Path(state_dir) if state_dir else Path.home() / ".sisyphus").expanduser() / "fortress.db"
     return FortressStore(db_path)
 
 
@@ -80,8 +82,18 @@ def _run_command(command: str, args: list[str], workdir: str = ".") -> int:
     resolved, env = _resolve_invocation(command)
     cmd = resolved + args
     try:
-        proc = subprocess.run(cmd, cwd=workdir, timeout=600, env=env)
+        proc = run_isolated(
+            cmd,
+            workdir=Path(workdir).resolve(),
+            timeout=600,
+            env=safe_env(env, allowed_extra={
+                    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT", "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS", "OTHRYS_STATE_DIR",
+            }),
+        )
         return proc.returncode
+    except SandboxUnavailableError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 125
     except FileNotFoundError as e:
         print(f"Error: failed to execute '{' '.join(resolved)}': {e}", file=sys.stderr)
         return 127

@@ -28,7 +28,7 @@ export { WorkflowRunner } from './workflow/runner.js'
 export type { WorkflowRunnerOptions } from './workflow/runner.js'
 export { runVerifications } from './workflow/verifier.js'
 export type { VerifyOptions } from './workflow/verifier.js'
-export { guardCommand, guardFilePath, guardScope } from './workflow/tool-guard.js'
+export { guardCommand, guardFilePath, guardScope, parseGuardedCommand } from './workflow/tool-guard.js'
 export type { GuardCheck, GuardResult } from './workflow/tool-guard.js'
 
 export { PythonTitanAdapter } from './adapters/python-adapter.js'
@@ -50,6 +50,8 @@ export { OpenAIProvider } from './providers/OpenAIProvider.js'
 
 export type { PlanStore, StoredPlan } from './storage/PlanStore.js'
 export { FilePlanStore } from './storage/FilePlanStore.js'
+export { FileRunJournal, createRunId } from './storage/RunJournal.js'
+export type { RunCompletion, RunJournal, RunRecord, RunStatus } from './storage/RunJournal.js'
 
 export type { Tool, ToolContext, ToolResult } from './tools/Tool.js'
 

@@ -8,7 +8,7 @@ Shared Python library providing the foundational types, LLM client, tool runtime
 |--------|---------|
 | `othrys.config` | `load_env()`, default constants (model, tokens, temperature, timeout) |
 | `othrys.types` | `LLMConfig`, `ToolCallRecord`, `AgentRunResult` dataclasses |
-| `othrys.llm` | `BaseLLM` — unified Anthropic agent loop with ephemeral caching, adaptive thinking, and tool dispatch |
+| `othrys.llm` | `BaseLLM` — provider-selectable Anthropic/OpenAI agent loop with tool dispatch |
 | `othrys.tools` | `tool_specs()` + `make_dispatcher()` — bash, read, write, edit, list_dir with sandbox enforcement |
 | `othrys.cli_helpers` | `print_obj()`, `add_common_args()`, `handle_cli_errors()` — argparse boilerplate |
 
@@ -35,7 +35,7 @@ result = MyLLM().run_agent(
 ## Dependency DAG
 
 ```
-othrys (anthropic, pyyaml, python-dotenv)
+othrys (anthropic, openai, pyyaml, python-dotenv)
   ▲
   ├── atlas     → depends on othrys
   ├── coeus     → depends on othrys

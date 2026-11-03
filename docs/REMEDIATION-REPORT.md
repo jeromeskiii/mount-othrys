@@ -303,6 +303,9 @@ Ordered by risk-reduction per unit of change. None of these are fixed yet.
 
 ## Remaining risks
 
+> Historical snapshot: this report records an earlier repository state. For current status, see
+> [`docs/REMEDIATION.md`](REMEDIATION.md) and [`docs/CI-GUARDRAIL.md`](CI-GUARDRAIL.md).
+
 **Carried from earlier passes, unresolved:**
 
 1. **`guardScope` has 0 call sites** — the capability/permission model is not enforced (see #2 above).
@@ -325,6 +328,22 @@ Ordered by risk-reduction per unit of change. None of these are fixed yet.
 11. **`make check` is now slower** (five extra mypy invocations, a few seconds) — accepted in exchange
     for the gate meaning something.
 12. **No real-model end-to-end validation exists**, so nothing here speaks to model behaviour.
+
+---
+
+## Current follow-up status
+
+The current implementation additionally provides:
+
+- abortable engine worker and native-provider requests;
+- opt-in, bounded retries for transient worker timeout/output failures;
+- `runs list`, `runs show`, `runs retry`, and terminal `runs clean` commands;
+- Titan-specific writable-root enforcement for Python tools;
+- process-owner-aware restart reconciliation for local run journals.
+
+These changes are covered by the current local test gate. Live provider execution, workdir-only host
+read isolation, distributed run coordination, and performance characterization remain operational
+risks rather than locally verified capabilities.
 
 ---
 

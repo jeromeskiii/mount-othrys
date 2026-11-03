@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import os
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from othrys import match_rule
+from othrys.sandbox import SandboxUnavailableError, run_isolated, safe_env
 
 TITAN_COEUS = "coeus"
 TITAN_ATLAS = "atlas"
@@ -107,11 +107,33 @@ def forward_to_titan(result: RouteResult, args: list[str], *, workdir: Path | No
     subcmd = result.subcommand or ("interview" if result.titan == TITAN_COEUS else "run" if result.titan == TITAN_ATLAS else "execute")
     cmd, env_extra = resolve_titan_command(result.titan, subcmd, args)
     env = {**os.environ, **env_extra}
-    proc = subprocess.run(cmd, cwd=str(workdir or Path.cwd()), env=env)
-    return proc.returncode
+    try:
+        proc = run_isolated(
+            cmd,
+            workdir=workdir or Path.cwd(),
+            env=safe_env(env, allowed_extra={
+                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT", "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS",
+                "TALOS_STATE_DIR",
+            }),
+            timeout=600,
+        )
+        return proc.returncode
+    except SandboxUnavailableError:
+        return 125
 
 
 def forward_to_titan_binary(result: RouteResult, args: list[str], binary_path: str, *, workdir: Path | None = None) -> int:
     cmd = [binary_path] + args
-    proc = subprocess.run(cmd, cwd=str(workdir or Path.cwd()))
-    return proc.returncode
+    try:
+        proc = run_isolated(
+            cmd,
+            workdir=workdir or Path.cwd(),
+            env=safe_env(allowed_extra={
+                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT", "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS",
+                "TALOS_STATE_DIR",
+            }),
+            timeout=600,
+        )
+        return proc.returncode
+    except SandboxUnavailableError:
+        return 125

@@ -68,6 +68,7 @@ class EngineContext:
     mode: str = ""
     phase: str = ""
     system_prompt: str = ""
+    provider: str | None = None
     model: str | None = None
     temperature: float | None = None
     thinking_budget: int | None = None
@@ -86,6 +87,7 @@ class EngineContext:
                 self.mode,
                 self.phase,
                 self.system_prompt,
+                self.provider,
                 self.model,
                 self.temperature,
                 self.thinking_budget,
@@ -107,6 +109,7 @@ class EngineContext:
             mode=_as_text(raw.get("mode")),
             phase=_as_text(raw.get("phase")),
             system_prompt=_as_text(raw.get("systemPrompt")),
+            provider=_as_text(raw.get("provider")) or None,
             model=_as_text(raw.get("model")) or None,
             temperature=_as_float(raw.get("temperature")),
             thinking_budget=_as_int(raw.get("thinkingBudget")),
@@ -120,6 +123,8 @@ class EngineContext:
         keeps whatever the Titan or its command line chose.
         """
         overrides: dict[str, Any] = {}
+        if self.provider:
+            overrides["provider"] = self.provider
         if self.model:
             overrides["model"] = self.model
         if self.temperature is not None:

@@ -5,6 +5,7 @@ export interface TitanInput {
   context?: Record<string, unknown>
   workdir?: string
   session?: string
+  signal?: AbortSignal
 }
 
 export interface TitanOutput {

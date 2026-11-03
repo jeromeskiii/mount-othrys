@@ -18,6 +18,7 @@ Commands:
     titan [name]          Show Titan info or list all Titans
     ask <message>         Route and execute a natural-language request
     config                View or edit engine configuration
+    runs                  Inspect and manage durable workflow runs
     status                Show status of all Titans
 
 Titan Modes (PRD-aligned):
@@ -120,7 +121,7 @@ case "${1:-help}" in
     help|--help|-h)
         show_help
         ;;
-    route|titan|ask|config)
+    route|titan|ask|config|runs)
         run_engine "$@"
         ;;
     run)

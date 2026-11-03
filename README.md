@@ -201,6 +201,14 @@ known hardening item. Real provider-backed agent runs require a configured
 
 # Explicitly opt in before target project build, test, or lint scripts can run.
 ./bin/mount-othrys ask --verify "fix the auth bug" --workdir <project>
+
+# Inspect, replay, or clean durable local runs
+./bin/mount-othrys runs list --workdir <project>
+./bin/mount-othrys runs retry <run-id> --workdir <project> --retries 1
+./bin/mount-othrys runs clean --status failed --workdir <project>
+
+# Opt into up to three transient worker retries
+./bin/mount-othrys ask "inspect the project" --retries 2
 ```
 
 ### Quality Assurance & Testing
@@ -217,6 +225,10 @@ package tests, 20 cross-language command-policy cases, and 23 canonical routing
 examples. It does not claim that a real model completed an agent task. Atlas
 verification is fail-closed: unavailable, failed, or missing verification
 evidence cannot be reported as successful.
+
+Worker cancellation is handled through `SIGINT`/`SIGTERM`; retries are bounded and opt-in, and only
+transient worker timeout/output failures are retried. Python worker write tools are constrained by the
+active Titan's declared writable roots. Durable run records live under `<workdir>/.sisyphus/runs/`.
 
 The remediations of this repository are documented with their evidence and remaining risks in
 [`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) — the consolidated final report covering

@@ -9,9 +9,13 @@ description = "Shared Mount Othrys core library — config, LLM client, tools, C
 requires-python = ">=3.10"
 dependencies = [
     "anthropic>=0.97",
+    "openai>=1.0",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest", "mypy==1.20.2"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/othrys"]

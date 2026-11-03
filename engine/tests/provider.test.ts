@@ -32,8 +32,28 @@ describe('OpenAIProvider configuration', () => {
       'https://example.test/chat/completions',
       expect.objectContaining({
         headers: expect.objectContaining({ authorization: 'Bearer test-key' }),
+        signal: expect.any(AbortSignal),
       }),
     )
+    vi.unstubAllGlobals()
+  })
+
+  it('accepts a caller cancellation signal alongside the provider timeout', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ model: 'test-model', choices: [{ message: { content: 'ok' } }] }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+    const provider = new OpenAIProvider({ apiKey: 'test-key', timeoutMs: 1000 })
+
+    await provider.complete({ messages: [{ role: 'user', content: 'hello' }], signal: controller.signal })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+    controller.abort()
     vi.unstubAllGlobals()
   })
 })

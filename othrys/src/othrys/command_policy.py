@@ -10,6 +10,11 @@ _ALLOWED_EXECUTABLES: Final = frozenset({
     "cat", "git", "ls", "make", "mypy", "npm", "pytest", "python", "python3", "rg", "ruff", "tsc", "vitest",
 })
 _READ_ONLY_GIT_COMMANDS: Final = frozenset({"blame", "branch", "diff", "grep", "log", "ls-files", "rev-parse", "show", "status"})
+_GIT_MUTATING_FLAGS: Final = frozenset({
+    "--copy", "--create-reflog", "--delete", "--edit-description", "--set-branch-description",
+    "--set-upstream-to", "--track", "--unset-upstream",
+    "--output", "--ext-diff", "--no-ext-diff", "--textconv",
+})
 _NPM_SCRIPTS: Final = frozenset({"build", "lint", "test", "typecheck"})
 _MAKE_TARGETS: Final = frozenset({"build", "check", "test", "typecheck"})
 _PYTHON_MODULES: Final = frozenset({"mypy", "py_compile", "pytest"})
@@ -45,7 +50,16 @@ def parse_command(raw_command: str) -> CommandDecision:
 
 
 def _is_outside_workdir(argument: str) -> bool:
-    return argument.startswith("/") or argument == ".." or argument.startswith("../") or "/../" in argument
+    candidates = [argument]
+    if "=" in argument:
+        candidates.append(argument.split("=", 1)[1])
+    return any(
+        candidate.startswith("/")
+        or candidate == ".."
+        or candidate.startswith("../")
+        or "/../" in candidate
+        for candidate in candidates
+    )
 
 
 def _command_reason(argv: tuple[str, ...]) -> str | None:
@@ -53,6 +67,13 @@ def _command_reason(argv: tuple[str, ...]) -> str | None:
     if executable == "git":
         if not arguments or arguments[0] not in _READ_ONLY_GIT_COMMANDS:
             return "Refused: git command is not read-only"
+        if any(
+            argument in _GIT_MUTATING_FLAGS
+            or argument.startswith("--output=")
+            or argument.startswith(("-d", "-D", "-m", "-M", "-c", "-C"))
+            for argument in arguments[1:]
+        ):
+            return "Refused: git command contains a mutating or unsafe option"
     if executable == "npm":
         if not arguments or arguments[0] == "test":
             return None

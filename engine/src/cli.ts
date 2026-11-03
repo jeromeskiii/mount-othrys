@@ -8,9 +8,9 @@ import { route } from './router.js'
 import { WorkflowRunner } from './workflow/runner.js'
 import { PythonTitanAdapter } from './adapters/python-adapter.js'
 import { ThemisAdapter } from './adapters/themis-adapter.js'
-import { HeraclesAdapter } from './adapters/heracles-adapter.js'
 import { TitanAdapter } from './adapters/types.js'
-import { loadConfig, resolveVenvs, configPath, writeConfigFile } from './config.js'
+import { loadConfig, readConfigFile, resolveVenvs, configPath, writeConfigFile } from './config.js'
+import { FileRunJournal } from './storage/RunJournal.js'
 
 const program = new Command()
 
@@ -26,8 +26,9 @@ program
   .option('--json', 'output as JSON')
   .option('--execute', 'also execute the routed command')
   .option('--workdir <dir>', 'working directory', '.')
+  .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
-  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; workdir?: string }) => {
+  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; workdir?: string; retries?: string }) => {
     const result = route(message)
     if (opts.json) {
       console.log(JSON.stringify({
@@ -44,11 +45,16 @@ program
 
     if (opts.execute) {
       const workdir = resolveWorkdir(opts.workdir)
-      const config = loadConfig()
-      const venvs = { ...resolveVenvs(config.rootDir), ...config.pythonVenvs }
-      const adapters = buildAdapters(config, venvs)
-      const runner = new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir })
-      const workflowResult = await runner.run(message, { rootDir: config.rootDir, workdir, verifyTarget: opts.verify })
+      const { config, runner } = await createWorkflowRunner(workdir)
+      const cancellation = createCancellation()
+      const workflowResult = await runner.run(message, {
+        rootDir: config.rootDir,
+        workdir,
+        verifyTarget: opts.verify,
+        signal: cancellation.signal,
+        maxAttempts: attemptsFromRetries(opts.retries),
+      })
+      cancellation.dispose()
       if (opts.json) {
         console.log(JSON.stringify(workflowResult, null, 2))
       } else if (workflowResult.verification.passed) {
@@ -125,9 +131,10 @@ program
   .argument('<message>', 'natural-language request')
   .option('--titan <mode>', 'override: force specific Titan mode')
   .option('--workdir <dir>', 'working directory', '.')
+  .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--json', 'output as JSON')
-  .action(async (message: string, opts: { titan?: string; verify?: boolean; workdir?: string; json?: boolean }) => {
+  .action(async (message: string, opts: { titan?: string; verify?: boolean; workdir?: string; json?: boolean; retries?: string }) => {
     if (opts.titan) {
       try {
         getTitan(opts.titan)
@@ -137,17 +144,17 @@ program
       }
     }
     const workdir = resolveWorkdir(opts.workdir)
-    const config = loadConfig()
-    const venvs = { ...resolveVenvs(config.rootDir), ...config.pythonVenvs }
-    const adapters = buildAdapters(config, venvs)
-    const runner = new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir })
-
+    const { config, runner } = await createWorkflowRunner(workdir)
+    const cancellation = createCancellation()
     const result = await runner.run(message, {
       rootDir: config.rootDir,
       workdir,
       titanOverride: opts.titan,
       verifyTarget: opts.verify,
+      signal: cancellation.signal,
+      maxAttempts: attemptsFromRetries(opts.retries),
     })
+    cancellation.dispose()
 
     if (opts.json) {
       console.log(JSON.stringify(result, null, 2))
@@ -166,6 +173,110 @@ program
     }
 
     process.exit(result.verification.passed ? 0 : 1)
+  })
+
+const runsCmd = program
+  .command('runs')
+  .description('Inspect and manage durable workflow runs')
+
+runsCmd
+  .command('list')
+  .description('List recorded workflow runs')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { workdir?: string; json?: boolean }) => {
+    const journal = new FileRunJournal(resolveWorkdir(opts.workdir))
+    const records = await journal.list()
+    if (opts.json) {
+      console.log(JSON.stringify(records, null, 2))
+      return
+    }
+    for (const record of records) {
+      console.log(`${record.id}\t${record.status}\t${record.mode}\t${record.prompt.slice(0, 100)}`)
+    }
+  })
+
+runsCmd
+  .command('show')
+  .description('Show one recorded workflow run')
+  .argument('<id>', 'run identifier')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--json', 'output as JSON')
+  .action(async (id: string, opts: { workdir?: string; json?: boolean }) => {
+    const journal = new FileRunJournal(resolveWorkdir(opts.workdir))
+    const record = (await journal.list()).find(candidate => candidate.id === id)
+    if (!record) {
+      console.error(`Run not found: ${id}`)
+      process.exitCode = 1
+      return
+    }
+    if (opts.json) {
+      console.log(JSON.stringify(record, null, 2))
+    } else {
+      console.log(`${record.id}: ${record.status}`)
+      console.log(`mode: ${record.mode}`)
+      console.log(`prompt: ${record.prompt}`)
+      console.log(`updated: ${record.updatedAt}`)
+      if (record.error) console.log(`error: ${record.error}`)
+      if (record.output) console.log(`\n${record.output}`)
+    }
+  })
+
+runsCmd
+  .command('retry')
+  .description('Replay a failed or interrupted run')
+  .argument('<id>', 'run identifier')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
+  .option('--json', 'output as JSON')
+  .action(async (id: string, opts: { workdir?: string; retries?: string; json?: boolean }) => {
+    const workdir = resolveWorkdir(opts.workdir)
+    const journal = new FileRunJournal(workdir)
+    await journal.reconcileInterrupted()
+    const record = (await journal.list()).find(candidate => candidate.id === id)
+    if (!record) {
+      console.error(`Run not found: ${id}`)
+      process.exitCode = 1
+      return
+    }
+    if (record.status === 'running' || record.status === 'completed') {
+      console.error(`Run ${id} is ${record.status}; only failed or interrupted runs can be retried`)
+      process.exitCode = 1
+      return
+    }
+    const { config, runner } = await createWorkflowRunner(workdir)
+    const cancellation = createCancellation()
+    const result = await runner.run(record.prompt, {
+      rootDir: config.rootDir,
+      workdir,
+      titanOverride: record.mode,
+      signal: cancellation.signal,
+      maxAttempts: attemptsFromRetries(opts.retries),
+    })
+    cancellation.dispose()
+    console.log(opts.json ? JSON.stringify(result, null, 2) : `${result.status}: ${result.output}`)
+    process.exit(result.verification.passed ? 0 : 1)
+  })
+
+runsCmd
+  .command('clean')
+  .description('Delete terminal runs with a selected status')
+  .option('--status <status>', 'status to remove: failed, interrupted, completed')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { status?: string; workdir?: string; json?: boolean }) => {
+    if (!opts.status || !['failed', 'interrupted', 'completed'].includes(opts.status)) {
+      console.error('--status must be failed, interrupted, or completed')
+      process.exitCode = 1
+      return
+    }
+    const journal = new FileRunJournal(resolveWorkdir(opts.workdir))
+    const removed = []
+    for (const record of await journal.list()) {
+      if (record.status === opts.status && await journal.remove(record.id)) removed.push(record.id)
+    }
+    if (opts.json) console.log(JSON.stringify({ removed }, null, 2))
+    else console.log(`Removed ${removed.length} ${opts.status} run(s)`)
   })
 
 /**
@@ -220,18 +331,61 @@ function reportUnknownTitan(error: unknown): boolean {
 function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<string, string>): Map<string, TitanAdapter> {
   const adapters = new Map<string, TitanAdapter>()
   const defaultApiKey = config.apiKeys['default'] ?? process.env.OPENAI_API_KEY ?? ''
+  const persisted = readConfigFile(config.rootDir)
+  const pythonSettings = {
+    provider: config.provider,
+    model: config.defaultModel,
+    ...(persisted.thinkingBudget === undefined ? {} : { thinkingBudget: persisted.thinkingBudget }),
+    ...(config.provider === 'openai' || persisted.maxTokens !== undefined
+      ? { maxTokens: persisted.maxTokens ?? config.maxTokens }
+      : {}),
+    timeoutSeconds: config.timeout,
+  }
 
   for (const [, titan] of Object.entries(TITAN_REGISTRY)) {
     if (titan.adapterType === 'native' && titan.mode === TitanMode.THEMIS) {
-      adapters.set(titan.mode, new ThemisAdapter({ apiKey: defaultApiKey, model: titan.model }))
-    } else if (titan.adapterType === 'native' && titan.mode === TitanMode.HERACLES) {
-      adapters.set(titan.mode, new HeraclesAdapter({ apiKey: defaultApiKey }))
+      adapters.set(titan.mode, new ThemisAdapter({
+        apiKey: defaultApiKey,
+        model: titan.model,
+        timeoutMs: config.timeout * 1000,
+      }))
     } else if (titan.adapterType === 'python') {
-      adapters.set(titan.mode, new PythonTitanAdapter(titan, config.rootDir, venvs, config.apiKeys))
+      adapters.set(titan.mode, new PythonTitanAdapter(titan, config.rootDir, venvs, config.apiKeys, pythonSettings))
     }
   }
 
   return adapters
+}
+
+async function createWorkflowRunner(workdir: string): Promise<{
+  config: ReturnType<typeof loadConfig>
+  runner: WorkflowRunner
+}> {
+  const config = loadConfig()
+  const venvs = { ...resolveVenvs(config.rootDir), ...config.pythonVenvs }
+  const adapters = buildAdapters(config, venvs)
+  const journal = new FileRunJournal(workdir)
+  await journal.reconcileInterrupted()
+  return { config, runner: new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir, journal }) }
+}
+
+function attemptsFromRetries(retries?: string): number {
+  const value = Number(retries ?? 0)
+  return Number.isFinite(value) ? Math.max(1, Math.min(4, Math.floor(value) + 1)) : 1
+}
+
+function createCancellation(): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController()
+  const abort = (): void => controller.abort()
+  process.once('SIGINT', abort)
+  process.once('SIGTERM', abort)
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      process.removeListener('SIGINT', abort)
+      process.removeListener('SIGTERM', abort)
+    },
+  }
 }
 
 /**
@@ -257,6 +411,7 @@ configCmd
       console.log(JSON.stringify({ ...redacted, configFile: configPath(config.rootDir) }, null, 2))
     } else {
       console.log(`config file: ${configPath(config.rootDir)}`)
+      console.log(`provider: ${redacted.provider}`)
       console.log(`defaultModel: ${redacted.defaultModel}`)
       console.log(`thinkingBudget: ${redacted.thinkingBudget}`)
       console.log(`maxTokens: ${redacted.maxTokens}`)
@@ -267,6 +422,7 @@ configCmd
   })
 
 const SETTABLE = {
+  provider: 'string',
   defaultModel: 'string',
   thinkingBudget: 'number',
   maxTokens: 'number',
@@ -281,6 +437,11 @@ configCmd
   .action((key: string, value: string) => {
     if (!(key in SETTABLE)) {
       console.error(`Unknown setting '${key}'. Expected one of: ${Object.keys(SETTABLE).join(', ')}`)
+      process.exitCode = 1
+      return
+    }
+    if (key === 'provider' && value !== 'anthropic' && value !== 'openai') {
+      console.error(`'provider' expects anthropic or openai, got '${value}'`)
       process.exitCode = 1
       return
     }

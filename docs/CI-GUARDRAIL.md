@@ -6,9 +6,8 @@
   second pass (pass 2) of this repository.
 - **Companion report:** [`docs/REMEDIATION.md`](REMEDIATION.md) — the earlier MF-1/MF-2 remediation
   (engine context propagation, single canonical routing table).
-- **Out of scope (still open):** the unenforced tool-permission model, automatic execution of a
-  target repository's build/test scripts, the unloadable `heracles` build artifact, the inert engine
-  config, and the `npx tsx` dependency in `bin/mount-othrys`. See
+- **Historical scope note:** the out-of-scope findings named in this report were later addressed in
+  the working tree where applicable. Current open items are maintained in
   [`REMEDIATION.md` § Remaining risks](REMEDIATION.md#remaining-risks).
 
 This pass fixed the pipeline that validates the project, and the portability regression the previous
@@ -93,7 +92,7 @@ same commands, and the built engine loads from outside the repository.
 - **Fix applied:**
   - `check-all.sh` — added step `[3/5]` running the CI-identical per-package strict `mypy src`, and
     rewritten the closing banner from "Production Ready" to a factual `ALL CHECKS PASSED ✓` that
-    states exactly what is covered and what is not (end-to-end agent runs need `ANTHROPIC_API_KEY`;
+    states exactly what is covered and what is not (end-to-end agent runs need a configured provider key;
     only macOS/Linux were exercised).
   - `Makefile` — new `typecheck-py-strict` target running the same per-package commands, wired into
     `typecheck` so `make check` matches CI. Added to `.PHONY`.
@@ -201,20 +200,16 @@ from running each job's exact commands locally, not an observed CI result for th
 
 ## Remaining risks
 
-1. **The five findings from the previous pass are untouched** — unenforced tool permissions, automatic
-   execution of a target repository's build/test scripts, the unloadable `heracles` build artifact,
-   the inert engine config, and the undeclared `npx tsx` dependency. See
-   [`REMEDIATION.md` § Remaining risks](REMEDIATION.md#remaining-risks).
-2. **`atlas` and `coeus` have no `[tool.mypy]` section**, so CI checks them under mypy's defaults
-   rather than strict mode. They pass, but the coverage is weaker than the three packages that set
-   `strict = true`. Raising them is a separate, larger change.
-3. **The engine package still has no `files` field and `dist/` is git-ignored**, so `npm publish`
-   would ship a package without its compiled output. Nothing publishes the engine today, so this is
-   latent rather than active; G-3 removed the *runtime* layout dependency, not the packaging gap.
-4. **`tests/` is type-checked but `engine/scripts/` is not** — the sync script is JavaScript and is
-   covered by a test that executes it, not by a typechecker.
-5. **The gate change makes `make check` slower** (five extra mypy invocations, a few seconds). Accepted
-   in exchange for the gate actually meaning something.
+1. **Electron/Tauri `contextIsolation` remains an upstream integration risk.**
+2. **The baseline process-sandbox layer was removed in `a265e41`.** Worker, verification, Talos, and
+   Kronos child processes now use the Seatbelt runner with an explicit executable allowlist and
+   protected credential paths, but general host reads remain a hardening item.
+3. **Explicit `--verify` runs target-project build/test/lint scripts inside Seatbelt.** It is opt-in,
+   but should still only be used in a trusted workdir.
+4. **`engine/scripts/` is JavaScript rather than statically typed TypeScript**, though its sync
+   script is executed by the build-contract test.
+5. **The full gate is slower than a single aggregate typecheck** because it intentionally runs each
+   Titan's strict mypy configuration separately.
 
 ---
 
@@ -222,7 +217,7 @@ from running each job's exact commands locally, not an observed CI result for th
 
 ```bash
 make check          # typecheck (ts + python aggregate + per-package strict) and all tests
-./check-all.sh      # the same coverage as a 5-step script with an explicit coverage statement
+./check-all.sh      # the same coverage as the 8-step script with an explicit coverage statement
 ```
 
 The engine's copy step can be run alone:

@@ -1,9 +1,10 @@
 from pathlib import Path
 
-from kronos.config import load_config
+from kronos.config import KronosConfig, load_config, save_config
 from kronos.dispatch import build_dispatch_plan
 from kronos.registry import TitanDomain, TitanMode, get_titan, list_titans
 from kronos.router import route, route_explicit
+from kronos import cli
 
 
 def test_registry_lookup():
@@ -78,6 +79,29 @@ def test_config_defaults():
     assert config.thinking_budget == 32_000
     assert config.max_tokens == 64_000
     assert config.timeout == 600
+
+
+def test_config_save_is_atomic_and_round_trips(tmp_path: Path):
+    path = tmp_path / "kronos.yaml"
+    save_config(KronosConfig(default_model="gpt-test", max_tokens=1234), path)
+
+    loaded = load_config(path)
+    assert loaded.default_model == "gpt-test"
+    assert loaded.max_tokens == 1234
+    assert not path.with_name("kronos.yaml.lock").exists()
+    assert not list(tmp_path.glob(".kronos.yaml.*.tmp"))
+
+
+def test_engine_state_directory_overrides_home(monkeypatch, tmp_path: Path):
+    state_dir = tmp_path / "state"
+    monkeypatch.setenv("OTHRYS_STATE_DIR", str(state_dir))
+
+    store = cli._get_store()
+    campaign = store.create_campaign("test campaign")
+
+    assert campaign
+    assert store.db_path == state_dir / "fortress.db"
+    assert store.db_path.exists()
 
 
 def test_route_explicit():

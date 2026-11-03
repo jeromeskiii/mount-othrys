@@ -5,6 +5,12 @@
 
 set -e
 
+if [ "$(uname -s)" != "Darwin" ]; then
+    echo "Error: runtime sandboxing currently requires macOS (Seatbelt)." >&2
+    echo "Linux is supported for static checks only until a Linux sandbox is provided." >&2
+    exit 1
+fi
+
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
@@ -83,7 +89,7 @@ setup_python() {
     pip install --upgrade pip -q
     install_local_python_deps "$dir"
     if [ -f "pyproject.toml" ]; then
-        pip install -e . --no-deps -q
+        pip install -e ".[dev]" -q
     elif [ -f "requirements.txt" ]; then
         pip install -r requirements.txt -q
     fi

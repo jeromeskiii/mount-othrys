@@ -22,19 +22,27 @@ export const DIRECTIVE_SEPARATOR = '\n\n---\n\n'
 /**
  * The envelope handed to a worker.
  *
- * `model`/`temperature`/`thinkingBudget`/`maxTokens` are honoured by the worker
- * when present. The engine deliberately does not populate them yet: per-Titan
- * token budgets are a separate finding (engine config is currently inert) and
- * sending Atlas's declared 16k limit would silently shorten its output.
+ * `model`/`thinkingBudget`/`maxTokens` are honoured by the worker.
+ * Per-Titan defaults are included, and explicit engine settings can override the
+ * model and budgets without changing direct Python Titan invocations.
  */
 export interface EngineContextEnvelope {
   mode: string
   phase?: string
   systemPrompt?: string
+  provider?: string
   model?: string
   temperature?: number
   thinkingBudget?: number
   maxTokens?: number
+}
+
+export interface TitanRuntimeSettings {
+  provider?: 'anthropic' | 'openai'
+  model?: string
+  thinkingBudget?: number
+  maxTokens?: number
+  timeoutSeconds?: number
 }
 
 function readText(source: Record<string, unknown> | undefined, key: string): string | undefined {
@@ -42,8 +50,18 @@ function readText(source: Record<string, unknown> | undefined, key: string): str
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
-export function buildEngineContext(titan: TitanConfig, input: TitanInput): EngineContextEnvelope {
+export function buildEngineContext(
+  titan: TitanConfig,
+  input: TitanInput,
+  settings: TitanRuntimeSettings = {},
+): EngineContextEnvelope {
   const envelope: EngineContextEnvelope = { mode: String(titan.mode) }
+
+  if (settings.provider) envelope.provider = settings.provider
+  const model = settings.model ?? titan.model
+  if (model) envelope.model = model
+  envelope.thinkingBudget = settings.thinkingBudget ?? titan.thinkingBudget
+  envelope.maxTokens = settings.maxTokens ?? titan.maxTokens
 
   const phase = readText(input.context, 'phase')
   if (phase) envelope.phase = phase
@@ -54,8 +72,12 @@ export function buildEngineContext(titan: TitanConfig, input: TitanInput): Engin
   return envelope
 }
 
-export function serializeEngineContext(titan: TitanConfig, input: TitanInput): string {
-  return JSON.stringify(buildEngineContext(titan, input))
+export function serializeEngineContext(
+  titan: TitanConfig,
+  input: TitanInput,
+  settings: TitanRuntimeSettings = {},
+): string {
+  return JSON.stringify(buildEngineContext(titan, input, settings))
 }
 
 /**

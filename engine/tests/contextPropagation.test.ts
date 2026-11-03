@@ -53,13 +53,34 @@ describe('engine context propagation (MF-1)', () => {
   it('builds an envelope from the routed mode and workflow context', () => {
     expect(buildEngineContext(talos, routed)).toEqual({
       mode: 'talos',
+      thinkingBudget: 32_000,
+      maxTokens: 64_000,
       phase: 'execute',
       systemPrompt: 'You are Talos of Mount Othrys.',
     })
   })
 
-  it('omits absent fields instead of emitting empty ones', () => {
-    expect(buildEngineContext(talos, { prompt: 'hi' })).toEqual({ mode: 'talos' })
+  it('keeps mode defaults when no routed prompt fields are present', () => {
+    expect(buildEngineContext(talos, { prompt: 'hi' })).toEqual({
+      mode: 'talos',
+      thinkingBudget: 32_000,
+      maxTokens: 64_000,
+    })
+  })
+
+  it('applies explicit engine settings over Titan defaults', () => {
+    expect(buildEngineContext(talos, { prompt: 'hi' }, {
+      provider: 'openai',
+      model: 'claude-test',
+      thinkingBudget: 4096,
+      maxTokens: 8192,
+    })).toMatchObject({
+      mode: 'talos',
+      provider: 'openai',
+      model: 'claude-test',
+      thinkingBudget: 4096,
+      maxTokens: 8192,
+    })
   })
 
   it('passes the envelope through the environment rather than argv', () => {
@@ -136,9 +157,87 @@ describe('engine context propagation (MF-1)', () => {
     expect(result.passed).toBe(true)
     expect(JSON.parse(result.output)).toEqual({
       mode: 'talos',
+      thinkingBudget: 32_000,
+      maxTokens: 64_000,
       phase: 'execute',
       systemPrompt: 'You are Talos of Mount Othrys.',
     })
+  })
+
+  it('fails closed when a worker exits successfully without producing output', async () => {
+    const script = join(sandbox, 'empty-response.sh')
+    writeFileSync(script, '#!/bin/sh\nexit 0\n', 'utf8')
+    chmodSync(script, 0o755)
+
+    const titan: TitanConfig = { ...talos, pythonBinary: script }
+    const result = await spawnPythonTitan(titan, { ...routed, workdir: sandbox }, '/repo', {}, {})
+
+    expect(result.passed).toBe(false)
+    expect(result.status).toBe('failed')
+    expect(result.checks).toEqual([
+      { name: 'output', passed: false, detail: 'Titan exited successfully without producing a result' },
+    ])
+  })
+
+  it('forwards the mode writable scope to Python workers', () => {
+    const invocation = buildTitanInvocation(
+      { ...TITAN_REGISTRY.coeus },
+      { prompt: 'plan this', workdir: sandbox },
+      '/repo',
+      {},
+      {},
+    )
+
+    expect(invocation.env.OTHRYS_WRITABLE_PATHS).toBe('.sisyphus/')
+  })
+
+  it('cancels an active Python worker when its signal is aborted', async () => {
+    const script = join(sandbox, 'long-running-worker.sh')
+    writeFileSync(script, '#!/bin/sh\nsleep 30\n', 'utf8')
+    chmodSync(script, 0o755)
+    const controller = new AbortController()
+    const titan: TitanConfig = { ...talos, pythonBinary: script }
+    const resultPromise = spawnPythonTitan(
+      titan,
+      { ...routed, workdir: sandbox, signal: controller.signal },
+      '/repo',
+      {},
+      {},
+    )
+
+    controller.abort()
+    const result = await resultPromise
+
+    expect(result.passed).toBe(false)
+    expect(result.metadata.cancelled).toBe(true)
+    expect(result.checks[0]?.name).toBe('cancelled')
+  })
+
+  it('uses the shared Talos worker for Heracles execution', () => {
+    const invocation = buildTitanInvocation(
+      { ...TITAN_REGISTRY.heracles },
+      { prompt: 'finish this now', workdir: sandbox },
+      '/repo',
+      { talos: '/repo/talos/.venv/bin/python' },
+      {},
+    )
+
+    expect(invocation.pythonBin).toBe('/repo/talos/.venv/bin/python')
+    expect(invocation.args.slice(0, 4)).toEqual(['-m', 'talos', '--json', 'ask'])
+    expect(JSON.parse(invocation.env[CONTEXT_ENV_VAR] as string).mode).toBe('heracles')
+    expect(invocation.env.TALOS_STATE_DIR).toBe(`${sandbox}/.sisyphus/talos-sessions`)
+  })
+
+  it('keeps Kronos campaign state inside the mission workdir', () => {
+    const invocation = buildTitanInvocation(
+      TITAN_REGISTRY.kronos,
+      { prompt: 'coordinate this', workdir: sandbox },
+      '/repo',
+      {},
+      {},
+    )
+
+    expect(invocation.env.OTHRYS_STATE_DIR).toBe(`${sandbox}/.sisyphus`)
   })
 
   it('marks a draft-only Python response as intermediate', async () => {

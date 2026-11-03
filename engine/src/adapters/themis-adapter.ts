@@ -25,6 +25,7 @@ not exhaustive analysis.
 export interface ThemisAdapterOptions {
   apiKey: string
   model?: string
+  timeoutMs?: number
   /**
    * Injection seam for tests. Defaults to an OpenAI-backed provider; supplying
    * one keeps the adapter's request shape assertable without network access.
@@ -43,6 +44,7 @@ export class ThemisAdapter implements TitanAdapter {
       new OpenAIProvider({
         apiKey: options.apiKey,
         defaultModel: options.model ?? 'gpt-4o',
+        timeoutMs: options.timeoutMs,
       })
   }
 
@@ -56,6 +58,7 @@ export class ThemisAdapter implements TitanAdapter {
         ],
         temperature: 0.1,
         maxTokens: 64_000,
+        signal: input.signal,
       })
 
       return {

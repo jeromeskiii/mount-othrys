@@ -17,7 +17,7 @@ from othrys.tools import (
     make_dispatcher,
 )
 from othrys.command_policy import parse_command
-from othrys.sandbox import run_isolated
+from othrys.sandbox import _seatbelt_profile, run_isolated, safe_env
 from othrys.cli_helpers import print_obj, handle_cli_errors, add_common_args
 import argparse
 
@@ -41,6 +41,32 @@ def test_path_resolution_and_traversal_guard(tmp_path: Path):
     assert _under_workdir(ctx, outside) is False
 
 
+def test_safe_env_requires_explicit_secret_allowlist() -> None:
+    source = {
+        "PATH": "/bin",
+        "OPENAI_API_KEY": "secret",
+        "TALOS_SESSION": "session",
+        "UNRELATED_SECRET": "hidden",
+    }
+
+    assert safe_env(source) == {"PATH": "/bin"}
+    assert safe_env(source, allowed_extra={"TALOS_SESSION"}) == {
+        "PATH": "/bin",
+        "TALOS_SESSION": "session",
+    }
+
+
+def test_seatbelt_profile_has_narrow_process_and_filesystem_rules(tmp_path: Path) -> None:
+    profile = _seatbelt_profile(tmp_path, (Path("/usr/bin/python3"),))
+
+    assert "(allow process*)" not in profile
+    assert "(allow mach-lookup)" not in profile
+    assert "(allow file-read*)" in profile
+    assert "(deny file-read* (subpath" in profile
+    assert '(subpath "/dev")' not in profile
+    assert '(literal "/dev/null")' in profile
+
+
 def test_tool_specs():
     specs = tool_specs()
     names = {s["name"] for s in specs}
@@ -60,6 +86,20 @@ def test_tool_specs_and_dispatcher_enforce_allowed_tools(tmp_path: Path):
     assert is_error
     assert output == "Refused: tool not permitted: write"
     assert not (tmp_path / "blocked.txt").exists()
+
+
+def test_tool_dispatcher_enforces_writable_roots(tmp_path: Path):
+    ctx = ToolContext(workdir=tmp_path, writable_paths=(".sisyphus",))
+    dispatch = make_dispatcher(ctx)
+
+    output, is_error = dispatch("write", {"path": ".sisyphus/plan.md", "content": "plan"})
+    assert not is_error
+    assert (tmp_path / ".sisyphus" / "plan.md").read_text() == "plan"
+
+    output, is_error = dispatch("write", {"path": "source.py", "content": "blocked"})
+    assert is_error
+    assert "writable scope" in output
+    assert not (tmp_path / "source.py").exists()
 
 
 def test_tool_dispatcher(tmp_path: Path):
@@ -124,6 +164,12 @@ def test_command_policy_accepts_test_and_read_only_git_commands() -> None:
     assert parse_command("git status --short").argv == ("git", "status", "--short")
 
 
+def test_command_policy_rejects_mutating_git_flags_and_path_options() -> None:
+    assert parse_command("git branch -D main").reason is not None
+    assert parse_command("git diff --output=/tmp/review.txt").reason is not None
+    assert parse_command("git status --git-dir=/tmp/outside").reason is not None
+
+
 @pytest.mark.skipif(sys.platform != "darwin" or shutil.which("sandbox-exec") is None, reason="requires macOS Seatbelt")
 def test_isolated_command_can_write_only_inside_workdir(tmp_path: Path) -> None:
     allowed = tmp_path / "allowed.txt"
@@ -177,6 +223,7 @@ def test_bash_dispatcher_uses_isolated_runner(tmp_path: Path, monkeypatch: pytes
     assert not is_error
     assert "Python 3" in output
     assert calls[0]["argv"] == ("python3", "--version")
+    assert calls[0]["write_paths"] == (tmp_path.resolve(),)
 
 
 def test_cli_helpers(capsys):
