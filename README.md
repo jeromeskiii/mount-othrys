@@ -228,7 +228,8 @@ evidence cannot be reported as successful.
 
 Worker cancellation is handled through `SIGINT`/`SIGTERM`; retries are bounded and opt-in, and only
 transient worker timeout/output failures are retried. Python worker write tools are constrained by the
-active Titan's declared writable roots. Durable run records live under `<workdir>/.sisyphus/runs/`.
+active Titan's declared writable roots. Native provider requests honor the persisted engine token
+budget. Durable run records live under `<workdir>/.sisyphus/runs/`.
 
 The remediations of this repository are documented with their evidence and remaining risks in
 [`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) — the consolidated final report covering

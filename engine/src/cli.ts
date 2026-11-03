@@ -348,6 +348,7 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
         apiKey: defaultApiKey,
         model: titan.model,
         timeoutMs: config.timeout * 1000,
+        maxTokens: config.maxTokens,
       }))
     } else if (titan.adapterType === 'python') {
       adapters.set(titan.mode, new PythonTitanAdapter(titan, config.rootDir, venvs, config.apiKeys, pythonSettings))

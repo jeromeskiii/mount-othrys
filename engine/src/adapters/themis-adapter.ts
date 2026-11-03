@@ -26,6 +26,7 @@ export interface ThemisAdapterOptions {
   apiKey: string
   model?: string
   timeoutMs?: number
+  maxTokens?: number
   /**
    * Injection seam for tests. Defaults to an OpenAI-backed provider; supplying
    * one keeps the adapter's request shape assertable without network access.
@@ -37,8 +38,10 @@ export class ThemisAdapter implements TitanAdapter {
   name = 'Themis'
   mode = TitanMode.THEMIS
   private provider: LLMProvider
+  private maxTokens: number
 
   constructor(options: ThemisAdapterOptions) {
+    this.maxTokens = Math.max(1, options.maxTokens ?? 16_000)
     this.provider =
       options.provider ??
       new OpenAIProvider({
@@ -57,7 +60,7 @@ export class ThemisAdapter implements TitanAdapter {
           { role: 'user', content: prompt },
         ],
         temperature: 0.1,
-        maxTokens: 64_000,
+        maxTokens: this.maxTokens,
         signal: input.signal,
       })
 

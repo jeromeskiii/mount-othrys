@@ -129,6 +129,15 @@ describe('engine context propagation (MF-1)', () => {
     expect(system).toContain(DIRECTIVE_SEPARATOR)
   })
 
+  it('keeps native provider token requests within the engine budget', async () => {
+    const { provider, requests } = recordingProvider()
+    const adapter = new ThemisAdapter({ apiKey: 'unused', provider, maxTokens: 16_000 })
+
+    await adapter.execute({ prompt: 'review this design' })
+
+    expect(requests[0]?.maxTokens).toBe(16_000)
+  })
+
   it('native adapters keep their own prompt when no directive is routed', async () => {
     const { provider, requests } = recordingProvider()
     const adapter = new HeraclesAdapter({ apiKey: 'unused', provider })
