@@ -51,8 +51,27 @@ def _check_code_integrity(workdir: Path) -> Verification | None:
                 passed=False,
                 output=f"LSP Integrity Failure:\n{proc.stderr}"
             )
-    except Exception:
-        pass
+    except SandboxUnavailableError as error:
+        return Verification(
+            command="lsp_integrity_check",
+            description="Implicit code integrity check (syntax/types)",
+            passed=False,
+            output=str(error),
+        )
+    except subprocess.TimeoutExpired as error:
+        return Verification(
+            command="lsp_integrity_check",
+            description="Implicit code integrity check (syntax/types)",
+            passed=False,
+            output=f"Integrity check timed out: {error}",
+        )
+    except Exception as error:
+        return Verification(
+            command="lsp_integrity_check",
+            description="Implicit code integrity check (syntax/types)",
+            passed=False,
+            output=f"Integrity check could not run: {type(error).__name__}: {error}",
+        )
     return None
 
 
@@ -126,6 +145,15 @@ def run_verifications(task: Task, workdir: Path) -> list[Verification]:
 
 def adjudicate(llm: AtlasLLM, task: Task, results: list[Verification]) -> VerifyResult:
     runnable = [r for r in results if r.command]
+    failed = [r for r in results if r.passed is False]
+    if failed:
+        return VerifyResult(
+            verdict="FAIL",
+            reason=f"{len(failed)} verification check(s) failed.",
+            next_step="Correct the failed checks and run verification again.",
+            raw="(deterministic failure)",
+            all_passed=False,
+        )
     if runnable and all(r.passed for r in runnable):
         return VerifyResult(
             verdict="PASS",
@@ -136,11 +164,11 @@ def adjudicate(llm: AtlasLLM, task: Task, results: list[Verification]) -> Verify
         )
     if not results:
         return VerifyResult(
-            verdict="PASS",
-            reason="No verifications defined for this task.",
-            next_step="",
-            raw="(no verifications)",
-            all_passed=True,
+            verdict="INCONCLUSIVE",
+            reason="No verification evidence was produced for this task.",
+            next_step="Add and run at least one verification before marking the task complete.",
+            raw="(no verification evidence)",
+            all_passed=False,
         )
 
     user = build_verifier_prompt(

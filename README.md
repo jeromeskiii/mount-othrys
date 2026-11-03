@@ -180,6 +180,14 @@ mount-othrys/
 ./setup.sh
 ```
 
+Runtime note: worker tools and target verification currently require macOS
+because they use the Seatbelt sandbox. Linux is supported for builds and tests,
+but runtime execution is intentionally refused until a Linux sandbox is added.
+Target-project verification is opt-in and should only be used in a trusted
+workdir. The sandbox blocks network access, but general host reads remain a
+known hardening item. Real provider-backed agent runs require a configured
+`OPENAI_API_KEY` or `ANTHROPIC_API_KEY` and are not covered by the local gate.
+
 ### CLI Usage
 ```bash
 # Check system status
@@ -203,6 +211,12 @@ make check
 # Or directly run the verification script
 ./check-all.sh
 ```
+
+The current gate covers TypeScript builds, strict Python type checks, all
+package tests, 20 cross-language command-policy cases, and 23 canonical routing
+examples. It does not claim that a real model completed an agent task. Atlas
+verification is fail-closed: unavailable, failed, or missing verification
+evidence cannot be reported as successful.
 
 The remediations of this repository are documented with their evidence and remaining risks in
 [`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) — the consolidated final report covering

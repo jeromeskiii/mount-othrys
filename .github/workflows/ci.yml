@@ -108,3 +108,5 @@ jobs:
       # while every per-language suite still passed.
       - name: Assert both loaders resolve routing identically
         run: sh scripts/check-routing-parity.sh
+      - name: Assert command policies resolve identically
+        run: sh scripts/check-command-policy-parity.sh

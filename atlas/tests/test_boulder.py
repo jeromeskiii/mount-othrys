@@ -10,8 +10,9 @@ from atlas.boulder import (
     Verification,
 )
 from atlas.tools import make_dispatcher, tool_specs
-from atlas.verifier import run_verifications
+from atlas.verifier import adjudicate, run_verifications
 from othrys import ToolContext
+from othrys.sandbox import SandboxUnavailableError
 
 
 def test_boulder_lifecycle(tmp_path: Path) -> None:
@@ -145,3 +146,28 @@ def test_atlas_verification_uses_isolated_runner(tmp_path: Path, monkeypatch) ->
 
     assert results[-1].passed is True
     assert calls[0]["argv"] == ("python3", "--version")
+
+
+def test_atlas_integrity_failure_is_not_silent(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "probe.py").write_text("print('probe')\n")
+
+    def unavailable(*args: object, **kwargs: object) -> None:
+        raise SandboxUnavailableError("sandbox unavailable")
+
+    monkeypatch.setattr("atlas.verifier.run_isolated", unavailable)
+    task = Task(id="integrity", phase="Phase 1", title="Integrity", description="")
+
+    results = run_verifications(task, tmp_path)
+
+    assert results[0].passed is False
+    assert "sandbox unavailable" in results[0].output
+    assert adjudicate(object(), task, results).all_passed is False
+
+
+def test_atlas_does_not_pass_without_verification_evidence() -> None:
+    task = Task(id="empty", phase="Phase 1", title="Empty", description="")
+
+    result = adjudicate(object(), task, [])
+
+    assert result.verdict == "INCONCLUSIVE"
+    assert result.all_passed is False

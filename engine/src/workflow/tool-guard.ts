@@ -23,6 +23,18 @@ const BLOCKED_PATH_PATTERNS = [
   'C:\\Program Files\\',
 ]
 
+const ALLOWED_EXECUTABLES = new Set([
+  'cat', 'git', 'ls', 'make', 'mypy', 'npm', 'pytest', 'python', 'python3', 'rg', 'ruff', 'tsc', 'vitest',
+])
+const READ_ONLY_GIT_COMMANDS = new Set(['blame', 'branch', 'diff', 'grep', 'log', 'ls-files', 'rev-parse', 'show', 'status'])
+const GIT_MUTATING_FLAGS = new Set([
+  '--copy', '--create-reflog', '--delete', '--edit-description', '--set-branch-description',
+  '--set-upstream-to', '--track', '--unset-upstream', '--output', '--ext-diff', '--no-ext-diff', '--textconv',
+])
+const NPM_SCRIPTS = new Set(['build', 'lint', 'test', 'typecheck'])
+const MAKE_TARGETS = new Set(['build', 'check', 'test', 'typecheck'])
+const PYTHON_MODULES = new Set(['mypy', 'py_compile', 'pytest'])
+
 export interface GuardCheck {
   name: string
   passed: boolean
@@ -33,6 +45,11 @@ export interface GuardResult {
   allowed: boolean
   checks: GuardCheck[]
   blockedReason?: string
+}
+
+export interface GuardedCommand {
+  argv: string[] | null
+  reason?: string
 }
 
 export function guardCommand(command: string): GuardResult {
@@ -50,10 +67,128 @@ export function guardCommand(command: string): GuardResult {
   }
 
   if (!blocked) {
-    checks.push({ name: 'command-safety', passed: true, detail: 'Command passed safety check' })
+    const parsed = parseGuardedCommand(command)
+    if (parsed.reason) {
+      blocked = true
+      blockedReason = parsed.reason
+      checks.push({ name: 'command-safety', passed: false, detail: parsed.reason })
+    } else {
+      checks.push({ name: 'command-safety', passed: true, detail: 'Command passed safety check' })
+    }
   }
 
   return { allowed: !blocked, checks, blockedReason }
+}
+
+export function parseGuardedCommand(command: string): GuardedCommand {
+  const trimmed = command.trim()
+  if (!trimmed) return { argv: null, reason: 'Refused: empty command' }
+  if (/[|;&><$\n\r]/.test(trimmed)) return { argv: null, reason: 'Refused: shell syntax is not permitted' }
+
+  const tokenized = tokenizeCommand(trimmed)
+  if (!tokenized.argv) return { argv: null, reason: tokenized.reason }
+  const argv = tokenized.argv
+  const executable = argv[0]
+  if (!ALLOWED_EXECUTABLES.has(executable)) {
+    return { argv: null, reason: `Refused: executable is not permitted: ${executable}` }
+  }
+  if (argv.slice(1).some(argument => isOutsideWorkdir(argument))) {
+    return { argv: null, reason: 'Refused: paths outside the working directory are not permitted' }
+  }
+
+  const arguments_ = argv.slice(1)
+  if (executable === 'git') {
+    if (!arguments_.length || !READ_ONLY_GIT_COMMANDS.has(arguments_[0])) {
+      return { argv: null, reason: 'Refused: git command is not read-only' }
+    }
+    if (arguments_.slice(1).some(argument => GIT_MUTATING_FLAGS.has(argument)
+      || argument.startsWith('--output=')
+      || /^-(d|D|m|M|c|C)/.test(argument))) {
+      return { argv: null, reason: 'Refused: git command contains a mutating or unsafe option' }
+    }
+  }
+  if (executable === 'npm' && !(arguments_[0] === 'test'
+    || (arguments_.length === 2 && arguments_[0] === 'run' && NPM_SCRIPTS.has(arguments_[1])))) {
+    return { argv: null, reason: 'Refused: npm command is not an approved validation script' }
+  }
+  if (executable === 'make' && (arguments_.length !== 1 || !MAKE_TARGETS.has(arguments_[0]))) {
+    return { argv: null, reason: 'Refused: make command is not an approved validation target' }
+  }
+  if ((executable === 'python' || executable === 'python3')
+    && !(arguments_.length === 1 && arguments_[0] === '--version')
+    && !(arguments_.length >= 2 && arguments_[0] === '-m' && PYTHON_MODULES.has(arguments_[1]))) {
+    return { argv: null, reason: 'Refused: Python command is not an approved module invocation' }
+  }
+  return { argv }
+}
+
+interface TokenizedCommand {
+  argv: string[] | null
+  reason: string
+}
+
+/** Match Python's POSIX shlex tokenisation for the command-policy boundary. */
+function tokenizeCommand(command: string): TokenizedCommand {
+  const argv: string[] = []
+  let token = ''
+  let tokenStarted = false
+  let quote: "'" | '"' | null = null
+  let escaped = false
+
+  for (const character of command) {
+    if (escaped) {
+      token += character
+      tokenStarted = true
+      escaped = false
+      continue
+    }
+
+    if (character === '\\' && quote !== "'") {
+      escaped = true
+      tokenStarted = true
+      continue
+    }
+
+    if (quote !== null) {
+      if (character === quote) {
+        quote = null
+      } else {
+        token += character
+      }
+      tokenStarted = true
+      continue
+    }
+
+    if (character === "'" || character === '"') {
+      quote = character
+      tokenStarted = true
+    } else if (/\s/.test(character)) {
+      if (tokenStarted) {
+        argv.push(token)
+        token = ''
+        tokenStarted = false
+      }
+    } else {
+      token += character
+      tokenStarted = true
+    }
+  }
+
+  if (escaped || quote !== null) {
+    return { argv: null, reason: 'Refused: invalid command syntax: unterminated quote or escape' }
+  }
+  if (tokenStarted) argv.push(token)
+  return { argv, reason: '' }
+}
+
+function isOutsideWorkdir(argument: string): boolean {
+  const candidates = [argument]
+  const equals = argument.indexOf('=')
+  if (equals >= 0) candidates.push(argument.slice(equals + 1))
+  return candidates.some(candidate => candidate.startsWith('/')
+    || candidate === '..'
+    || candidate.startsWith('../')
+    || candidate.includes('/../'))
 }
 
 export function guardFilePath(filePath: string, workdir: string): GuardResult {

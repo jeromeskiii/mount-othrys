@@ -4,10 +4,9 @@
 - **Branch:** `fix/mount-othrys-medium-findings`
 - **Source review:** *Project Harness Evaluation & Trial Run v2.0* of this repository (score 50/100, verdict ADAPT)
 - **Scope of this remediation:** the two Medium-severity findings only.
-- **Out of scope (still open, see [Remaining risks](#remaining-risks)):** P0-1/P0-2/P0-3
-  build and bridge fixes (already landed in the preceding commit), P1-1 unenforced tool
-  permissions, P1-2 automatic execution of the target repo's build/test scripts,
-  P1-3 the unloadable `heracles` build artifact, P1-4 inert engine config.
+- **Historical scope note:** the P0/P1 items listed here were the state of the repository when this
+  report was written. Their current status is summarized in [Remaining risks](#remaining-risks);
+  several were subsequently fixed.
 
 Two findings were remediated. Nothing else was changed except the README sections they
 made inaccurate.
@@ -59,10 +58,9 @@ all three TypeScript packages. Both fixes are verified end-to-end, not just unit
   worker's substantive persona prompt is preserved. Both languages implement the same rule with
   the same separator constant; it is asserted on both sides.
 - **Regression risk:** a standalone CLI invocation has no envelope and is completely unaffected
-  (asserted). Token budgets are deliberately **not** sent — Atlas declares `maxTokens: 16000`
-  against its library default of 48000, so forwarding budgets would silently shorten its output.
-  Per-Titan budgets belong to the engine-config finding (P1-4), which remains open.
-- **Tests:** `engine/tests/contextPropagation.test.ts` (10) — includes a real child-process test
+  (asserted). Routed workers receive their per-Titan budgets, with explicit persisted engine
+  settings overriding them. Atlas's declared `maxTokens: 16000` therefore remains its default.
+- **Tests:** `engine/tests/contextPropagation.test.ts` (13) — includes a real child-process test
   proving the envelope arrives in a spawned process's environment;
   `othrys/tests/test_context.py` (10).
 - **Acceptance criteria met:** the routed directive reaches the worker; the worker prompt survives;
@@ -207,30 +205,30 @@ Python-Titan jobs, whose failures are rooted in their own manifests and unannota
 
 ## Remaining risks
 
-1. **CI's `python-titans` matrix is red for all five Python Titans** — pre-existing and unrelated to
-   this change, but it means CI cannot go fully green on this branch. Two causes: `atlas`/`coeus`
-   never install `mypy` (their `dev` extras omit it, so the workflow's `||` fallback is unreachable),
-   and `iapetus`/`talos`/`kronos` run strict mypy over unannotated `cli.py`/`storage.py`/`config.py`.
-   Fix by adding `mypy` to the `dev` extras and either annotating those CLIs or scoping each
-   `[tool.mypy]` to the modules that are already typed.
-2. **Tool permissions remain declarative (P1-1).** `guardScope()` in
-   `engine/src/workflow/tool-guard.ts` is never called, and Atlas's declared read-only policy is not
-   enforced on its subagents. The README's "Tool Access by Titan" table is still aspirational.
-3. **`ask` still auto-executes the target repository's `build`/`test` scripts (P1-2)** through
-   `engine/src/workflow/verifier.ts`, with no opt-in flag.
-4. **`heracles`' built package is not loadable (P1-3)** — `moduleResolution: "bundler"` emits
-   extensionless re-exports that Node ESM cannot resolve; its tests pass only because they import
-   from `src/`.
-5. **Engine config remains inert (P1-4)** — `config --set-model` does not persist and no adapter
-   reads `defaultModel`. MF-1's envelope deliberately leaves token budgets to this finding.
-6. **The baseline commit `a265e41` is a large pre-existing working-tree drop**, landed so this
-   branch could build and be tested at all. It removes the process sandbox that the previous
-   `HEAD` used (`allowShell: false`, command whitelist, `writablePaths`, audit logging). The
-   replacement spawns a fixed, non-user-controlled argv, so there is no shell-injection vector, but
-   the defence-in-depth loss deserves a deliberate review. The commit message carries the full
-   inventory.
-7. **`bin/mount-othrys` still shells out to `npx tsx`**, which is not declared in
-   `engine/package.json`; it works on this machine only because a global `tsx` is installed.
+The following items were closed after the original report was written: Python-Titan CI failures,
+declarative tool permissions, automatic verification without `--verify`, the unloadable Heracles
+artifact, persisted engine settings and budgets, the undeclared `npx tsx` dependency, floating
+mypy versions, missing engine package contents, command-policy parity coverage, and Atlas's
+fail-open verification paths. The live OpenAI Heracles smoke test also completed successfully in
+a disposable workdir. The runtime-critical sandbox runner and parity fixtures are now tracked and
+included in the remediation change rather than remaining untracked working-tree files.
+
+1. **Electron/Tauri `contextIsolation` remains an upstream integration risk.** It is outside this
+   repository's engine and Python worker path and still needs review in the host application.
+2. **The baseline commit `a265e41` removed a prior process-sandbox layer.** The replacement now
+   routes worker, verification, Talos, and Kronos child processes through the macOS Seatbelt runner,
+   but the profile still permits general host reads; common credential stores are explicitly denied,
+   and further workdir-only read hardening remains desirable.
+3. **Explicit `--verify` runs target-project scripts inside the sandbox.** This is opt-in and network-
+   isolated, but the scripts are still arbitrary code supplied by the target project and should only
+   run in a trusted workdir.
+4. **The JavaScript routing-table sync script is executed by tests but is not statically typed.**
+5. **No real-model end-to-end result is part of the local gate.** Provider-backed execution requires
+   credentials and remains an operational verification step outside the deterministic test suite.
+
+The current local validation also runs the command-policy parity gate (20 cases) in both
+`check-all.sh` and CI. Atlas now returns `FAIL` for failed checks and `INCONCLUSIVE` when no
+verification evidence exists; this behavior is covered by regression tests.
 
 ---
 

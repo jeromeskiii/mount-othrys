@@ -1,0 +1,20 @@
+[
+  {"command": "pytest tests -q", "allowed": true},
+  {"command": "git status --short", "allowed": true},
+  {"command": "npm test", "allowed": true},
+  {"command": "npm run build", "allowed": true},
+  {"command": "python3 --version", "allowed": true},
+  {"command": "python3 -m pytest tests", "allowed": true},
+  {"command": "pytest && rm -rf /", "allowed": false},
+  {"command": "pytest tests/../outside", "allowed": false},
+  {"command": "python3 -c 'import os'", "allowed": false},
+  {"command": "git branch -D main", "allowed": false},
+  {"command": "git diff --output=review.txt", "allowed": false},
+  {"command": "git diff --output=/tmp/review.txt", "allowed": false},
+  {"command": "git status --git-dir=/tmp/outside", "allowed": false},
+  {"command": "rm -rf ./node_modules", "allowed": false},
+  {"command": "cat '/etc/passwd'", "allowed": false},
+  {"command": "python3 -m pytest '../outside'", "allowed": false},
+  {"command": "npm test -- '--run'", "allowed": true},
+  {"command": "python3 -m pytest 'tests", "allowed": false}
+]
