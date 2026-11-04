@@ -196,6 +196,18 @@ export async function spawnPythonTitan(
       })
     })
 
+    proc.on('exit', () => {
+      if (cancelled) {
+        finish({
+          output: 'Titan run cancelled',
+          metadata: { mode: titan.mode, exitCode: -1, cancelled: true },
+          passed: false,
+          status: 'failed',
+          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run was cancelled' }],
+        })
+      }
+    })
+
     proc.on('close', (exitCode, signal) => {
       if (cancelled) {
         finish({

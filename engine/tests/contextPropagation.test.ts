@@ -202,7 +202,7 @@ describe('engine context propagation (MF-1)', () => {
 
   it('cancels an active Python worker when its signal is aborted', async () => {
     const script = join(sandbox, 'long-running-worker.sh')
-    writeFileSync(script, '#!/bin/sh\nsleep 30\n', 'utf8')
+    writeFileSync(script, '#!/bin/sh\nexec sleep 30\n', 'utf8')
     chmodSync(script, 0o755)
     const controller = new AbortController()
     const titan: TitanConfig = { ...talos, pythonBinary: script }

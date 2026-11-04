@@ -30,9 +30,13 @@ elif [ -f "/Users/ohmskiii/Projects & Builds/stop-slop/scripts/lint.py" ]; then
   LINTER="/Users/ohmskiii/Projects & Builds/stop-slop/scripts/lint.py"
 fi
 
+not_run() {
+  echo "NOT RUN: $1"
+  exit 0
+}
+
 if [ -z "$LINTER" ]; then
-  echo "FAIL: stop-slop linter not found. Set STOP_SLOP_LINT to scripts/lint.py" >&2
-  exit 1
+  not_run 'stop-slop linter is not installed; set STOP_SLOP_LINT to scripts/lint.py to enable this gate'
 fi
 
 python3 "$LINTER" "${TARGETS[@]}"

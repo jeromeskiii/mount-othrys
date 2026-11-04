@@ -138,8 +138,12 @@ def test_tool_dispatcher(tmp_path: Path):
 
     # 6. Bash tool runs an approved command without a shell
     out, is_err = dispatch("bash", {"command": "python3 --version"})
-    assert not is_err
-    assert "Python" in out
+    if sys.platform == "darwin":
+        assert not is_err
+        assert "Python" in out
+    else:
+        assert is_err
+        assert "SandboxUnavailableError" in out or "Seatbelt" in out
 
     # 7. Unknown tool
     out, is_err = dispatch("unknown_tool", {})

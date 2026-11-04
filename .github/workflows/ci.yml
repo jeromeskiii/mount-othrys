@@ -109,7 +109,7 @@ jobs:
       - name: Assert both loaders resolve routing identically
         run: sh scripts/check-routing-parity.sh
       - name: Assert command policies resolve identically
-        run: sh scripts/check-command-policy-parity.sh
+        run: bash scripts/check-command-policy-parity.sh
 
   declared-policy:
     name: Declared policy matches the enforced boundary

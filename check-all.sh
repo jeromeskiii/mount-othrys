@@ -76,7 +76,7 @@ echo "✓ Python tests passed!"
 
 echo ""
 echo "[7/12] Cross-Language Command Policy Parity..."
-sh scripts/check-command-policy-parity.sh
+bash scripts/check-command-policy-parity.sh
 echo "✓ command policy parity passed!"
 
 echo ""
