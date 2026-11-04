@@ -142,7 +142,10 @@ describe('engine config persistence (D-9)', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600)
   })
 
-  it('serializes concurrent writes and never exposes a partial JSON file', async () => {
+  it(
+    'serializes concurrent writes and never exposes a partial JSON file',
+    { timeout: 60_000 },
+    async () => {
     const root = scratchRoot()
     writeConfigFile(root, { defaultModel: 'first' })
     execFileSync('npm', ['run', 'build'], { cwd: engineRoot, stdio: 'pipe' })
