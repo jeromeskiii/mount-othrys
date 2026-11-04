@@ -184,7 +184,8 @@ Runtime note: worker tools and target verification require macOS Seatbelt sandbo
 Linux supports builds and tests, while runtime execution waits for a Linux sandbox implementation.
 Target-project verification is opt-in; use it only in trusted workdirs. The sandbox blocks
 network access, while host read permissions remain a known hardening item. Real provider-backed
-agent runs require `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` and remain outside the local test gate.
+agent runs require `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or a local `llama-server` instance
+when using the `humanizer` provider (`http://127.0.0.1:8080/completion`).
 
 ### CLI Usage
 ```bash
@@ -220,10 +221,11 @@ make check
 
 The current gate covers TypeScript builds, strict Python type checks, all
 package tests, 20 cross-language command-policy cases, 23 canonical routing
-examples, and Stop-Slop prompt compliance (8 core prompt and doc files). Atlas
-verification is fail-closed: missing or failing verification evidence halts
-execution. Remaining risks include historical audit logs in `docs/` that retain
-prior prose, and host-level sandbox hardening outside macOS Seatbelt.
+examples, Stop-Slop prompt compliance (8 core prompt and doc files), and Humanizer
+provider verification. Atlas verification is fail-closed: missing or failing
+verification evidence halts execution. Remaining risks include historical audit
+logs in `docs/` that retain prior prose, host-level sandbox hardening outside macOS
+Seatbelt, and live model availability when running offline inference.
 
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write

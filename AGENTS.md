@@ -43,6 +43,7 @@ Routing destinations: plan maps to Coeus, architecture consult maps to Themis, t
 
 - `OPENAI_API_KEY`: routed Python Titans (the default engine provider)
 - `OTHRYS_PROVIDER=anthropic` with `ANTHROPIC_API_KEY`: optional legacy Python mode
+- `OTHRYS_PROVIDER=humanizer` with local `llama-server`: offline text completion mode
 - Engine default model: `gpt-4o-mini` (`engine/src/config.ts`)
 
 Never commit keys. Never log tokens.

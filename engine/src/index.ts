@@ -47,6 +47,15 @@ export type { EngineContextEnvelope } from './adapters/engineContext.js'
 
 export type { LLMProvider, LLMRequest, LLMResponse, LLMMessage } from './providers/LLMProvider.js'
 export { OpenAIProvider } from './providers/OpenAIProvider.js'
+export {
+  HumanizerProvider,
+  buildHumanizerPrompt,
+  verifyHumanizerPromptFingerprint,
+  HUMANIZER_INSTRUCTION,
+  HUMANIZER_SEPARATOR,
+  HUMANIZER_PROMPT_FINGERPRINT,
+} from './providers/HumanizerProvider.js'
+export type { HumanizerProviderOptions } from './providers/HumanizerProvider.js'
 
 export type { PlanStore, StoredPlan } from './storage/PlanStore.js'
 export { FilePlanStore } from './storage/FilePlanStore.js'

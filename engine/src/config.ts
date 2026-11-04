@@ -14,7 +14,7 @@ import { resolve, dirname } from 'node:path'
 
 export interface EngineConfig {
   rootDir: string
-  provider: 'anthropic' | 'openai'
+  provider: 'anthropic' | 'openai' | 'humanizer'
   defaultModel: string
   apiKeys: Record<string, string>
   pythonVenvs: Record<string, string>
@@ -91,7 +91,7 @@ function coerce(raw: unknown): Partial<EngineConfig> {
   const value = raw as Record<string, unknown>
   const out: Partial<EngineConfig> = {}
 
-  if (value.provider === 'anthropic' || value.provider === 'openai') {
+  if (value.provider === 'anthropic' || value.provider === 'openai' || value.provider === 'humanizer') {
     out.provider = value.provider
   }
   if (typeof value.defaultModel === 'string' && value.defaultModel.trim()) {

@@ -441,8 +441,8 @@ configCmd
       process.exitCode = 1
       return
     }
-    if (key === 'provider' && value !== 'anthropic' && value !== 'openai') {
-      console.error(`'provider' expects anthropic or openai, got '${value}'`)
+    if (key === 'provider' && value !== 'anthropic' && value !== 'openai' && value !== 'humanizer') {
+      console.error(`'provider' expects anthropic, openai, or humanizer, got '${value}'`)
       process.exitCode = 1
       return
     }
