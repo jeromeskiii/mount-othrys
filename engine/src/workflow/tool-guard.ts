@@ -35,6 +35,24 @@ const NPM_SCRIPTS = new Set(['build', 'lint', 'test', 'typecheck'])
 const MAKE_TARGETS = new Set(['build', 'check', 'test', 'typecheck'])
 const PYTHON_MODULES = new Set(['mypy', 'py_compile', 'pytest'])
 
+/**
+ * The effective command boundary, as data.
+ *
+ * The guard enforces these lists. The declared policy in `.suit/policy.yaml`
+ * states the same boundary, and `scripts/check-policy-declaration.sh` fails
+ * when the two disagree. That keeps the declaration from becoming a claim the
+ * engine does not honour.
+ */
+export const EFFECTIVE_COMMAND_POLICY = {
+  blockedCommands: BLOCKED_COMMANDS.map(pattern => pattern.source),
+  blockedPathPrefixes: [...BLOCKED_PATH_PATTERNS],
+  allowedExecutables: [...ALLOWED_EXECUTABLES].sort(),
+  readOnlyGitCommands: [...READ_ONLY_GIT_COMMANDS].sort(),
+  npmScripts: [...NPM_SCRIPTS].sort(),
+  makeTargets: [...MAKE_TARGETS].sort(),
+  pythonModules: [...PYTHON_MODULES].sort(),
+} as const
+
 export interface GuardCheck {
   name: string
   passed: boolean

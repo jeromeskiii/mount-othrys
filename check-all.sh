@@ -33,7 +33,7 @@ typecheck_python_strict() {
 # so dist/ — which the archived harnesses and bin/mount-othrys both read —
 # could silently drift from src/. Builds are part of the gate for that reason.
 echo ""
-echo "[1/9] TypeScript Builds..."
+echo "[1/11] TypeScript Builds..."
 (cd engine && npm run build)
 (cd themis && npm run build)
 (cd heracles && npm run build)
@@ -46,46 +46,56 @@ echo "[1/9] TypeScript Builds..."
 echo "✓ TypeScript builds passed!"
 
 echo ""
-echo "[2/9] TypeScript Type Checks..."
+echo "[2/11] TypeScript Type Checks..."
 (cd engine && npx tsc --noEmit)
 (cd themis && npx tsc --noEmit)
 (cd heracles && npx tsc --noEmit)
 echo "✓ TypeScript type checking passed!"
 
 echo ""
-echo "[3/9] Python Type Checks (mypy, repo aggregate)..."
+echo "[3/11] Python Type Checks (mypy, repo aggregate)..."
 PYTHONPATH="$PYTHONPATH_TITANS" "$PYTHON_BIN" -m mypy othrys/src atlas/src coeus/src iapetus/src talos/src kronos/src
 echo "✓ Python type checking passed!"
 
 echo ""
-echo "[4/9] Python Type Checks (mypy, per-package strict — mirrors CI)..."
+echo "[4/11] Python Type Checks (mypy, per-package strict — mirrors CI)..."
 typecheck_python_strict
 echo "✓ Python strict type checking passed!"
 
 echo ""
-echo "[5/9] TypeScript Tests (vitest)..."
+echo "[5/11] TypeScript Tests (vitest)..."
 (cd engine && npm test -- --run)
 (cd themis && npm test -- --run)
 (cd heracles && npm test -- --run)
 echo "✓ TypeScript tests passed!"
 
 echo ""
-echo "[6/9] Python Tests (pytest)..."
+echo "[6/11] Python Tests (pytest)..."
 PYTHONPATH="$PYTHONPATH_TITANS" "$PYTHON_BIN" -m pytest -q othrys/tests atlas/tests coeus/tests iapetus/tests talos/tests kronos/tests
 echo "✓ Python tests passed!"
 
 echo ""
-echo "[7/9] Cross-Language Command Policy Parity..."
+echo "[7/11] Cross-Language Command Policy Parity..."
 sh scripts/check-command-policy-parity.sh
 echo "✓ command policy parity passed!"
 
 echo ""
-echo "[8/9] Cross-Language Routing Parity..."
+echo "[8/11] Cross-Language Routing Parity..."
 sh scripts/check-routing-parity.sh
 echo "✓ Routing parity check passed!"
 
 echo ""
-echo "[9/9] Stop-Slop Prompt & Prose Gate..."
+echo "[9/11] Declared Policy Matches The Enforced Boundary..."
+bash scripts/check-policy-declaration.sh
+echo "✓ Declared policy matches the enforced boundary!"
+
+echo ""
+echo "[10/11] Security Posture Gate..."
+bash scripts/check-security-posture.sh
+echo "✓ Security posture gate completed!"
+
+echo ""
+echo "[11/11] Stop-Slop Prompt & Prose Gate..."
 bash scripts/check-prompt-slop.sh
 echo "✓ Stop-slop prompt & prose check passed!"
 
@@ -96,6 +106,8 @@ echo "=========================================="
 echo "Covered: TypeScript builds + typecheck + tests (engine, themis, heracles);"
 echo "         Python typecheck (aggregate + per-package strict) + tests;"
 echo "         cross-language command-policy + routing parity;"
+echo "         declared policy matches the enforced boundary;"
+echo "         security posture gate (Jarvis-05, when installed);"
 echo "         stop-slop prompt & documentation compliance."
 echo "Not covered: end-to-end agent runs (these need a configured provider key);"
 echo "             behaviour outside macOS/Linux; see docs/REMEDIATION.md."

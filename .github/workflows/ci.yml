@@ -110,3 +110,75 @@ jobs:
         run: sh scripts/check-routing-parity.sh
       - name: Assert command policies resolve identically
         run: sh scripts/check-command-policy-parity.sh
+
+  declared-policy:
+    name: Declared policy matches the enforced boundary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install engine dependencies
+        working-directory: engine
+        run: npm install --include=dev --no-audit --no-fund
+      - name: Build engine (the dump reads dist/)
+        working-directory: engine
+        run: npm run build
+      - name: Install the YAML reader
+        run: pip install pyyaml
+      # .suit/policy.yaml declares the boundary. The gate compares it against
+      # the lists the engine actually enforces, so the declaration cannot
+      # become a claim the code does not honour.
+      - name: Assert the declaration matches the enforced boundary
+        run: bash scripts/check-policy-declaration.sh
+
+  audit-trail:
+    name: Audit trail
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install engine dependencies
+        working-directory: engine
+        run: npm install --include=dev --no-audit --no-fund
+      - name: Build engine
+        working-directory: engine
+        run: npm run build
+      # The run journal records what a run is; the trail records what happened
+      # and who caused it. A break has to be reported, not absorbed.
+      - name: Run the audit trail tests
+        working-directory: engine
+        run: npm test -- --run tests/auditTrail.test.ts tests/auditVerifyCli.test.ts
+
+  security-posture:
+    name: Security posture
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the YAML reader
+        run: pip install pyyaml
+      # Jarvis-05 is a separate local project with no published distribution,
+      # so CI cannot install it. The gate reports that honestly instead of
+      # passing a check it did not run. Point JARVIS_SOURCE at a checkout to
+      # enable the job.
+      - name: Install Jarvis-05 when a source is configured
+        run: |
+          if [ -z "${{ vars.JARVIS_SOURCE }}" ]; then
+            echo "JARVIS_SOURCE is not configured; the gate will report NOT RUN"
+            exit 0
+          fi
+          pip install "${{ vars.JARVIS_SOURCE }}"
+      - name: Run the security posture gate
+        run: bash scripts/check-security-posture.sh

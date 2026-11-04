@@ -11,6 +11,7 @@ import { ThemisAdapter } from './adapters/themis-adapter.js'
 import { TitanAdapter } from './adapters/types.js'
 import { loadConfig, readConfigFile, resolveVenvs, configPath, writeConfigFile } from './config.js'
 import { FileRunJournal } from './storage/RunJournal.js'
+import { AuditTrail } from './storage/AuditTrail.js'
 
 const program = new Command()
 
@@ -280,6 +281,31 @@ runsCmd
   })
 
 /**
+ * `audit-verify` checks that the audit trail still verifies.
+ *
+ * The run journal records what a run is; the trail records what happened and
+ * who caused it. This command is how an operator tells the difference between
+ * a trail that is intact and a trail that was edited, reordered, or cut.
+ */
+program
+  .command('audit-verify')
+  .description('Verify the hash-chained audit trail')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { workdir?: string; json?: boolean }) => {
+    const trail = new AuditTrail(resolveWorkdir(opts.workdir))
+    const result = await trail.verify()
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2))
+    } else if (result.valid) {
+      console.log(`audit trail verified: ${result.entries} entr${result.entries === 1 ? 'y' : 'ies'}`)
+    } else {
+      console.error(`audit trail is broken at entry ${result.breakIndex}: ${result.breakReason}`)
+    }
+    process.exitCode = result.valid ? 0 : 1
+  })
+
+/**
  * The `config` command doubles as the viewer and the persistence surface (D-9).
  *
  * Calling it bare keeps the original read-only output; the subcommands below
@@ -367,7 +393,11 @@ async function createWorkflowRunner(workdir: string): Promise<{
   const adapters = buildAdapters(config, venvs)
   const journal = new FileRunJournal(workdir)
   await journal.reconcileInterrupted()
-  return { config, runner: new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir, journal }) }
+  const auditTrail = new AuditTrail(workdir)
+  return {
+    config,
+    runner: new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir, journal, auditTrail }),
+  }
 }
 
 function attemptsFromRetries(retries?: string): number {

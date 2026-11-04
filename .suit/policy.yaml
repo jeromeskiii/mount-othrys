@@ -1,0 +1,135 @@
+# Declared boundary for this repository.
+#
+# This file states the boundary the engine enforces. It is not a description:
+# `scripts/check-policy-declaration.sh` compares it against the lists the
+# engine actually uses and fails when they disagree, so a rule here that the
+# code does not honour is a broken gate, not a stale document.
+#
+# The declared vocabulary matches the Jarvis-05 convention: a policy file
+# lives at `.suit/policy.yaml` and may only narrow what the code already
+# enforces.
+version: othrys-policy-v1
+
+# The executables a worker command may name. Anything else is refused.
+allowed_executables:
+  - cat
+  - git
+  - ls
+  - make
+  - mypy
+  - npm
+  - pytest
+  - python
+  - python3
+  - rg
+  - ruff
+  - tsc
+  - vitest
+
+# The git subcommands that are read-only.
+read_only_git_commands:
+  - blame
+  - branch
+  - diff
+  - grep
+  - log
+  - ls-files
+  - rev-parse
+  - show
+  - status
+
+# The npm scripts and make targets a worker may run.
+npm_scripts:
+  - build
+  - lint
+  - test
+  - typecheck
+make_targets:
+  - build
+  - check
+  - test
+  - typecheck
+
+# The Python modules a worker may invoke with `-m`.
+python_modules:
+  - mypy
+  - py_compile
+  - pytest
+
+# Paths that no worker command may touch.
+blocked_path_prefixes:
+  - /etc/
+  - /usr/
+  - /var/
+  - /sys/
+  - /proc/
+  - /dev/
+  - C:\Windows\
+  - C:\Program Files\
+
+# The command patterns that are refused whatever else is true. The engine
+# matches these as regular expressions; the declaration carries the source.
+blocked_command_patterns:
+  - '^rm\s+.*?-rf?\s+\/\s*$'
+  - 'mkfs'
+  - 'dd\s+if='
+  - ':\{\(\):\s*\|:&\};:'
+  - 'git\s+push\s+--force(?!-)'
+  - 'git\s+reset\s+--hard'
+  - 'DROP\s+(TABLE|DATABASE)'
+
+# The directories a Titan's worker may write to. An empty list means the
+# worker is read-only. The engine passes these to the worker as
+# OTHrys_WRITABLE_PATHS and enforces them at the filesystem boundary.
+titan_writable_paths:
+  atlas:
+    - .sisyphus/
+  coeus:
+    - .sisyphus/
+  themis: []
+  iapetus:
+    - .
+  talos:
+    - .
+  heracles:
+    - .
+  kronos:
+    - .sisyphus/
+
+# The Python tools each Titan's worker may call. An empty list means the
+# worker gets no tools at all.
+titan_python_tools:
+  atlas:
+    - list_dir
+    - read
+  coeus:
+    - list_dir
+    - read
+    - write
+  themis:
+    - list_dir
+    - read
+  iapetus:
+    - bash
+    - edit
+    - list_dir
+    - read
+    - write
+  talos:
+    - bash
+    - edit
+    - list_dir
+    - read
+    - write
+  heracles:
+    - bash
+    - edit
+    - list_dir
+    - read
+    - write
+  kronos:
+    - bash
+    - edit
+    - list_dir
+    - read
+    - write

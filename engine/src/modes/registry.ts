@@ -53,6 +53,27 @@ function buildRegistry(): Record<string, TitanConfig> {
  */
 export const TITAN_REGISTRY: Record<string, TitanConfig> = buildRegistry()
 
+/**
+ * The effective per-Titan scope, as data.
+ *
+ * The engine enforces these scopes when it builds a worker environment. The
+ * declared policy in `.suit/policy.yaml` states the same scopes, and
+ * `scripts/check-policy-declaration.sh` fails when the two disagree.
+ */
+export const EFFECTIVE_TITAN_SCOPES: Record<
+  string,
+  { writablePaths: string[]; pythonTools: string[]; toolBlocked: string[] }
+> = Object.fromEntries(
+  Object.entries(TITAN_REGISTRY).map(([name, spec]) => [
+    name,
+    {
+      writablePaths: [...spec.writablePaths].sort(),
+      pythonTools: [...spec.pythonTools].sort(),
+      toolBlocked: [...spec.toolBlocked].sort(),
+    },
+  ]),
+)
+
 export const LEGACY_ALIASES: Record<string, string> = {
   sisyphus: 'talos',
   prometheus: 'coeus',

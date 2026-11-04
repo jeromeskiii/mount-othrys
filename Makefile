@@ -1,8 +1,8 @@
-.PHONY: all test typecheck typecheck-ts typecheck-py typecheck-py-strict build check clean setup check-slop
+.PHONY: all test typecheck typecheck-ts typecheck-py typecheck-py-strict build check check-policy check-posture check-slop clean setup
 
 PYTHONPATH := othrys/src:atlas/src:coeus/src:iapetus/src:talos/src:kronos/src
 PY_TITANS := atlas coeus iapetus talos kronos
-PYTHON_BIN := $(if $(wildcard iapetus/.venv/bin/python),$(abspath iapetus/.venv/bin/python),python3)
+PYTHON_BIN := $(if $(wildcard iapetus/.venv/bin/python),"$(abspath iapetus/.venv/bin/python)",python3)
 
 all: check
 
@@ -44,12 +44,18 @@ test-py:
 
 test: test-ts test-py
 
+check-policy:
+	bash scripts/check-policy-declaration.sh
+
+check-posture:
+	bash scripts/check-security-posture.sh
+
 check-slop:
 	bash scripts/check-prompt-slop.sh
 
 # Builds are part of the gate: CI ran them, the local target did not, so a
 # build break (or a dist/ that no longer matches src/) went unnoticed locally.
-check: build typecheck test check-slop
+check: build typecheck test check-policy check-posture check-slop
 
 clean:
 	cd engine && npm run clean || true

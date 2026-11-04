@@ -5,6 +5,8 @@ import { EventBus } from '../engine/EventBus.js'
 import { runVerifications } from './verifier.js'
 import { createRunId } from '../storage/RunJournal.js'
 import type { RunJournal } from '../storage/RunJournal.js'
+import { AUDIT_ACTIONS, AUDIT_OPERATORS } from '../storage/AuditTrail.js'
+import type { AuditTrail } from '../storage/AuditTrail.js'
 
 export interface WorkflowRunnerOptions {
   workdir?: string
@@ -17,6 +19,8 @@ export interface WorkflowRunnerOptions {
   router?: Router
   eventBus?: EventBus
   journal?: RunJournal
+  auditTrail?: AuditTrail
+  operator?: string
   signal?: AbortSignal
   maxAttempts?: number
   retryDelayMs?: number
@@ -27,12 +31,16 @@ export class WorkflowRunner {
   private router: Router
   private eventBus?: EventBus
   private journal?: RunJournal
+  private auditTrail?: AuditTrail
+  private operator: string
 
   constructor(adapters: Map<string, TitanAdapter>, options: WorkflowRunnerOptions) {
     this.adapters = adapters
     this.router = options.router ?? new Router()
     this.eventBus = options.eventBus
     this.journal = options.journal
+    this.auditTrail = options.auditTrail
+    this.operator = options.operator ?? AUDIT_OPERATORS.cli
   }
 
   async run(message: string, options: WorkflowRunnerOptions): Promise<WorkflowResult> {
@@ -61,6 +69,7 @@ export class WorkflowRunner {
           metadata: { reason: routeResult.reason },
         })
       }
+      await this.audit(runId, AUDIT_ACTIONS.runStarted, routeResult.mode)
 
       const adapter = this.adapters.get(routeResult.mode) ?? this.adapters.get(String(routeResult.mode))
       if (!adapter) {
@@ -149,7 +158,29 @@ export class WorkflowRunner {
       if (this.journal && runId) {
         await this.failJournal(runId, error)
       }
+      await this.audit(runId, AUDIT_ACTIONS.runFailed, 'error')
       throw error
+    }
+  }
+
+  /**
+   * Append one entry to the audit trail.
+   *
+   * A failure to record is not allowed to fail the run: the trail is
+   * evidence, and losing a run because the evidence could not be written
+   * would hide the run entirely.
+   */
+  private async audit(runId: string | undefined, action: string, subject: string): Promise<void> {
+    if (!this.auditTrail) return
+    try {
+      await this.auditTrail.append({
+        subject: runId ?? subject,
+        action,
+        operator: this.operator,
+      })
+    } catch {
+      // The trail is best-effort for the run path; `audit-verify` reports
+      // what actually reached the file.
     }
   }
 
@@ -164,6 +195,11 @@ export class WorkflowRunner {
         ? { error: String(result.metadata.error ?? result.output).slice(0, 1_000) }
         : {}),
     })
+    await this.audit(
+      runId,
+      result.status === 'failed' ? AUDIT_ACTIONS.runFailed : AUDIT_ACTIONS.runCompleted,
+      result.mode,
+    )
   }
 
   private async failJournal(runId: string, error: unknown): Promise<void> {
