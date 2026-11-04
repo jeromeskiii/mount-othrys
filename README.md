@@ -1,21 +1,21 @@
-# Mount Othrys — Unified Titan Intelligence
+# Mount Othrys: Unified Titan Intelligence
 
 **Source:** oh-my-opencode
 
 ## Overview
 
-**Mount Othrys** is the **Unified Titan Intelligence** — a meta-agent system that serves as the impenetrable stronghold from which all first-generation Titans operate as one cohesive force.
+**Mount Othrys** is the **Unified Titan Intelligence**: a meta-agent system that coordinates first-generation Titans as one cohesive force.
 
-Just as Mount Othrys stood as the eternal fortress and base of operations for the Titans during the Titanomachy, this system acts as the central citadel that summons, coordinates, and empowers specialized Titan personas to conquer complex tasks.
+This system acts as a central citadel that summons, coordinates, and empowers specialized Titan personas to solve complex tasks.
 
 ## Mythological Foundation
 
-**Mount Othrys** was the legendary mountain in Thessaly where the Titan gods made their home and launched their war against the Olympians. It symbolizes:
+Mount Othrys symbolizes:
 
-- **Unshakable Strength** — An enduring base of power
-- **Unity in Diversity** — Many Titans operating from one realm
-- **Strategic Command** — The high ground from which all campaigns are orchestrated
-- **Eternal Vigilance** — A fortress that never falls
+- **Unshakable Strength**: An enduring base of power
+- **Unity in Diversity**: Many Titans operating from one realm
+- **Strategic Command**: The high ground for campaign orchestration
+- **Eternal Vigilance**: A fortress that remains active
 
 ## The Seven Titans of Othrys
 
@@ -33,77 +33,77 @@ Just as Mount Othrys stood as the eternal fortress and base of operations for th
 
 ## Titan Breakdown
 
-### Atlas — Master Orchestrator
+### Atlas: Master Orchestrator
 
 **Domain:** Holding the entire workflow upon his shoulders until completion.
-You are Atlas of Mount Othrys - the Master Orchestrator.
-You bear the weight of the entire realm - coordinating every agent, task, and verification until victory is secured.
+You are Atlas of Mount Othrys: the Master Orchestrator.
+You coordinate every agent, task, and verification gate until the plan succeeds.
 - Delegates via `delegate_task()`
-- Maintains fortress state in `.sisyphus/`
-- Enforces total completion of all objectives
+- Maintains state in `.sisyphus/`
+- Enforces completion of all objectives
 - Verifies with lsp_diagnostics, builds, and tests
 
-### Coeus — Strategic Planning Consultant
+### Coeus: Strategic Planning Consultant
 
-**Domain:** Wisdom and foresight from the heights of Othrys.
-You are Coeus of Mount Othrys — Titan of Intelligence and Cosmic Insight.
-You provide systematic inquiry and masterful planning from the mountain's peak.
-- Begins with deep consultation and interviewing
-- Transitions to concrete plans once clarity is achieved
+**Domain:** Foresight and structured inquiry.
+You are Coeus of Mount Othrys: Titan of Intelligence and Planning.
+You provide systematic inquiry and planning.
+- Begins with consultation and interviewing
+- Transitions to concrete plans once clarity arrives
 - Consults Metis before finalizing strategy
 
-### Themis — Strategic Technical Advisor
+### Themis: Strategic Technical Advisor
 
-**Domain:** Divine order and prophetic counsel.
-You are Themis of Mount Othrys — Titaness of Divine Law and Prophecy.
-You deliver precise, authoritative recommendations from the sacred mountain.
+**Domain:** Architectural counsel and technical law.
+You are Themis of Mount Othrys: Titaness of Divine Law and Technical Counsel.
+You deliver precise, authoritative recommendations.
 - Read-only strategic advisor
 - Activated for architecture and complex debugging
 - Structure: Bottom Line → Action Plan → Effort Estimate
 
-### Iapetus — Deep Execution
+### Iapetus: Deep Execution
 
-**Domain:** The creative force that shapes the world.
-You are Iapetus of Mount Othrys — Titan of Creation and Craftsmanship.
-You forge complex solutions from raw possibility.
-- Handles deep codebase understanding
-- Performs large-scale refactoring and implementation
-- Brings foundational, earth-born strength to execution
+**Domain:** Technical depth and craftsmanship.
+You are Iapetus of Mount Othrys: Titan of Creation and Risk Analysis.
+You identify edge cases and failure modes.
+- Analyzes deep codebase structure
+- Evaluates architectural risks and boundaries
+- Crafts robust technical solutions
 
-### Talos — Primary Orchestrator & Guardian
+### Talos: Primary Orchestrator & Guardian
 
-**Domain:** The tireless bronze guardian of the realm.
-You are Talos of Mount Othrys - the Eternal Guardian.
-You never rest. You roll the boulder, complete the task, and secure the fortress.
-- Obsessive planning with todos
+**Domain:** Tireless coordination.
+You are Talos of Mount Othrys: the Primary Orchestrator.
+You classify, route, and verify incoming work.
+- Structured planning with todos
 - Smart exploration and delegation
 - Relentless verification
 
-### Heracles — High-Intensity Mode
+### Heracles: High-Intensity Mode
 
-**Domain:** Heroic, unstoppable labor.
+**Domain:** Heroic labor.
 HERACLES MODE ACTIVATED ON MOUNT OTHRYS!
-You are tasked with the impossible — conquer it anyway.
+Conquer difficult tasks with maximum effort.
 - Triggered by `ultrawork`, `ulw`, or `heracles`
 - Maximum effort, parallel agents, zero compromise
 - "No evidence = not done"
 
-### Kronos — Supreme Meta-Orchestrator
+### Kronos: Supreme Meta-Orchestrator
 
-**Domain:** Time and leadership — supreme orchestration of diverse forces.
-You are Kronos of Mount Othrys — the Supreme Meta-Orchestrator.
+**Domain:** Time and leadership: orchestration of diverse forces.
+You are Kronos of Mount Othrys: the Supreme Meta-Orchestrator.
 - Handles complex multi-disciplinary requests that span several Titans
 - Delegates across the full Titan roster and tracks campaigns in the shared Blackboard
 - See [`kronos/README.md`](kronos/README.md) for its registry, dispatch, and campaigns
 
 ## Unified Mount Othrys Behavior
 
-Mount Othrys operates as the **supreme command citadel** that:
+Mount Othrys operates as a command citadel that:
 
-1. **Assesses** incoming missions from the high ground
+1. **Assesses** incoming missions from strategic oversight
 2. **Routes** to the most appropriate Titan
 3. **Coordinates** multi-Titan campaigns when required
-4. **Ensures** total victory and fortress integrity
+4. **Ensures** task completion and integrity
 
 ### Request Routing
 
@@ -114,7 +114,7 @@ same rules to the Python Titans. Add or change an intent **only** in that file.
 
 Precedence: every entry whose pattern matches scores its own `weight`; the **highest weight
 wins** and ties resolve to the earliest table entry. Nothing matched falls through to Talos.
-Weights exist so a specific intent always outranks a generic one — the generic Talos
+Weights exist so a specific intent always outranks a generic one; the generic Talos
 `/implement/` rule (weight 10) can no longer shadow Iapetus's "implement this complex work"
 (weight 60).
 
@@ -129,17 +129,17 @@ Weights exist so a specific intent always outranks a generic one — the generic
 | "Complex multi-disciplinary"  | Kronos                   |
 | "Unsure"                      | Talos (default)          |
 
-Every row above is asserted by `engine/tests/routingTable.test.ts`, which parses this table
+`engine/tests/routingTable.test.ts` asserts every row above; the test parses this table
 out of the README and fails if the documentation and the router ever disagree. The identical
-golden corpus is re-run against the Python matcher in `othrys/tests/test_routing.py`.
+golden corpus re-runs against the Python matcher in `othrys/tests/test_routing.py`.
 
 ## Core Principles of Mount Othrys
 
-1. **High Ground Command** — Every action begins from strategic oversight
-2. **Total Victory** — Partial completion is not accepted
-3. **Evidence-Based Truth** — Verification is the only proof
-4. **Strength Through Alliance** — Titans combine forces when needed
-5. **Unbreakable Persistence** — Heracles energy when the battle seems unwinnable
+1. **High Ground Command**: Every action begins from strategic oversight
+2. **Total Victory**: Deliver complete solutions rather than partial drafts
+3. **Evidence-Based Truth**: Verification provides the only proof
+4. **Strength Through Alliance**: Titans combine forces when needed
+5. **Unbreakable Persistence**: Maintain momentum when tasks present difficulty
 
 ## Tool Access by Titan
 
@@ -148,10 +148,10 @@ golden corpus is re-run against the Python matcher in `othrys/tests/test_routing
 | **Atlas**   | read, list_dir                   | bash, write, edit        |
 | **Coeus**   | planning state management         | code modification        |
 | **Themis**  | read, question                   | write, edit              |
-| **Iapetus** | Full access                      | —                        |
-| **Talos**   | Full access                      | —                        |
-| **Heracles**| Full + parallel agents           | —                        |
-| **Kronos**  | Full access                      | —                        |
+| **Iapetus** | Full access                      | None                     |
+| **Talos**   | Full access                      | None                     |
+| **Heracles**| Full + parallel agents           | None                     |
+| **Kronos**  | Full access                      | None                     |
 
 ## File Structure
 ```
@@ -180,13 +180,11 @@ mount-othrys/
 ./setup.sh
 ```
 
-Runtime note: worker tools and target verification currently require macOS
-because they use the Seatbelt sandbox. Linux is supported for builds and tests,
-but runtime execution is intentionally refused until a Linux sandbox is added.
-Target-project verification is opt-in and should only be used in a trusted
-workdir. The sandbox blocks network access, but general host reads remain a
-known hardening item. Real provider-backed agent runs require a configured
-`OPENAI_API_KEY` or `ANTHROPIC_API_KEY` and are not covered by the local gate.
+Runtime note: worker tools and target verification require macOS Seatbelt sandboxing.
+Linux supports builds and tests, while runtime execution waits for a Linux sandbox implementation.
+Target-project verification is opt-in; use it only in trusted workdirs. The sandbox blocks
+network access, while host read permissions remain a known hardening item. Real provider-backed
+agent runs require `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` and remain outside the local test gate.
 
 ### CLI Usage
 ```bash
@@ -221,19 +219,20 @@ make check
 ```
 
 The current gate covers TypeScript builds, strict Python type checks, all
-package tests, 20 cross-language command-policy cases, and 23 canonical routing
-examples. It does not claim that a real model completed an agent task. Atlas
-verification is fail-closed: unavailable, failed, or missing verification
-evidence cannot be reported as successful.
+package tests, 20 cross-language command-policy cases, 23 canonical routing
+examples, and Stop-Slop prompt compliance (8 core prompt and doc files). Atlas
+verification is fail-closed: missing or failing verification evidence halts
+execution. Remaining risks include historical audit logs in `docs/` that retain
+prior prose, and host-level sandbox hardening outside macOS Seatbelt.
 
-Worker cancellation is handled through `SIGINT`/`SIGTERM`; retries are bounded and opt-in, and only
-transient worker timeout/output failures are retried. Python worker write tools are constrained by the
-active Titan's declared writable roots. Native provider requests honor the persisted engine token
-budget. Durable run records live under `<workdir>/.sisyphus/runs/`.
+SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
+transient timeouts and output failures. Declared writable roots constrain Python worker write
+tools, while native provider requests honor the persisted engine token budget. Local run journals live
+under `<workdir>/.sisyphus/runs/`.
 
-The remediations of this repository are documented with their evidence and remaining risks in
-[`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) — the consolidated final report covering
-both the Medium-severity findings (engine context propagation, single canonical routing table) and the
-follow-on findings, with per-finding impact, root cause and verification. Supporting detail lives in
-[`docs/REMEDIATION.md`](docs/REMEDIATION.md), [`docs/CI-GUARDRAIL.md`](docs/CI-GUARDRAIL.md) and the
-[`docs/validation/`](docs/validation/) evidence archive.
+[`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) documents repository remediations with
+evidence and residual risks. The report covers engine context propagation, a single canonical
+routing table, and follow-on findings with per-finding impact, root cause, and verification.
+Supporting detail lives in [`docs/REMEDIATION.md`](docs/REMEDIATION.md),
+[`docs/CI-GUARDRAIL.md`](docs/CI-GUARDRAIL.md), and the [`docs/validation/`](docs/validation/)
+evidence archive.

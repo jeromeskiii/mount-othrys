@@ -1,6 +1,6 @@
-# Mount Othrys — agent notes
+# Mount Othrys: Agent Notes
 
-Unified Titan router. TypeScript engine classifies a request and dispatches to a Titan (Python workers or TS adapters).
+Unified Titan router. The TypeScript engine classifies incoming requests and dispatches them to a Titan (Python workers or TypeScript adapters).
 
 ## Setup (run from this repo)
 
@@ -9,13 +9,13 @@ cd /Users/ohmskiii/mount-othrys
 bash setup.sh
 ```
 
-`setup.sh` installs `othrys` (shared Python lib), builds `engine/`, then creates a `.venv` in each Python Titan (`atlas`, `coeus`, `iapetus`, `talos`, `kronos`) and `npm install`s `themis` / `heracles`.
+`setup.sh` installs `othrys` (shared Python library), builds `engine/`, creates a `.venv` in each Python Titan (`atlas`, `coeus`, `iapetus`, `talos`, `kronos`), and runs `npm install` for `themis` and `heracles`.
 
-Needs Node 22+ and Python 3.11+. The script `cd`s back to the repo root after every Titan. Local packages (`atlas`, `othrys`, …) are installed from this repo (`--no-deps` for siblings) so pip does not fetch the unrelated PyPI `atlas` package. `npm install` uses `--no-audit` so setup does not stall for minutes on registry audit.
+System requirements: macOS, Node 22+, and Python 3.11+. Runtime sandboxed worker execution requires macOS Seatbelt; Linux supports static checks. The script returns to the repository root after setting up each Titan. Setup installs local packages (`atlas`, `othrys`) from this checkout with `--no-deps` so pip avoids the unrelated PyPI `atlas` package. `npm install` passes `--no-audit` to avoid registry stalls.
 
 ## How agents invoke it
 
-CLI: `bin/mount-othrys`, a shell wrapper around the built `engine/dist/cli.js` — run `bash setup.sh` (or `cd engine && npm run build`) first so `dist/` exists.
+CLI: `bin/mount-othrys`, a shell wrapper around the built `engine/dist/cli.js`. Run `bash setup.sh` (or `cd engine && npm run build`) first so `dist/` exists.
 
 ```bash
 ./bin/mount-othrys help
@@ -37,12 +37,13 @@ Python workers (after venv exists):
 ./bin/mount-othrys kronos --help
 ```
 
-Routing table (see README): plan → Coeus, architecture consult → Themis, todo list → Atlas, deep implement → Iapetus, default task → Talos, ultrawork → Heracles, unclear → Kronos.
+Routing destinations: plan maps to Coeus, architecture consult maps to Themis, todo list maps to Atlas, deep implement maps to Iapetus, default task maps to Talos, ultrawork maps to Heracles, and unclear maps to Kronos.
 
 ## Env
 
-- `ANTHROPIC_API_KEY` — Python Titans (`othrys.llm`)
-- Engine default model: `claude-sonnet-4-5` (`engine/src/config.ts`)
+- `OPENAI_API_KEY`: routed Python Titans (the default engine provider)
+- `OTHRYS_PROVIDER=anthropic` with `ANTHROPIC_API_KEY`: optional legacy Python mode
+- Engine default model: `gpt-4o-mini` (`engine/src/config.ts`)
 
 Never commit keys. Never log tokens.
 
@@ -57,8 +58,8 @@ cd engine && npm test
 ## Laws
 
 - Engine routes; Titans execute. Do not import Titan internals into `engine/src/cli.ts`.
-- Python Titans depend on the `othrys` package. Install `othrys` first (setup.sh does this).
-- Directory names are lowercase (`coeus/`, not `Coeus/`).
-- `ask` / `--execute` need the Titan venv at `<titan>/.venv/bin/python`.
-- Target-project build, test, and lint scripts run only when `--verify` is supplied.
-- npm installs in the TypeScript packages always pass `--include=dev`: this machine sets `NODE_ENV=production`, which npm maps to `omit=dev`, and would otherwise strip `typescript`/`vitest` and break the gate.
+- Python Titans depend on the `othrys` package. Install `othrys` first (`setup.sh` handles this).
+- Directory names use lowercase (`coeus/`, not `Coeus/`).
+- `ask` and `--execute` require the Titan venv at `<titan>/.venv/bin/python`.
+- The engine runs target-project build, test, and lint scripts only when the caller supplies `--verify`.
+- npm installs in the TypeScript packages pass `--include=dev`: this environment sets `NODE_ENV=production`, which npm maps to `omit=dev`, stripping `typescript` and `vitest` without that flag.

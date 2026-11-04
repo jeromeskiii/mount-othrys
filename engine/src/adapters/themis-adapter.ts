@@ -4,7 +4,7 @@ import { OpenAIProvider } from '../providers/OpenAIProvider.js'
 import type { LLMProvider } from '../providers/LLMProvider.js'
 import { resolveSystemPrompt } from './engineContext.js'
 
-const THEMIS_SYSTEM_PROMPT = `You are Themis — Strategic Technical Advisor.
+const THEMIS_SYSTEM_PROMPT = `You are Themis: Strategic Technical Advisor.
 
 You are a strategic technical advisor with deep reasoning capabilities,
 operating as a specialized consultant within an AI-assisted development

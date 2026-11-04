@@ -8,7 +8,7 @@ export const THEMIS_MODE: TitanModeSpec = {
   mode: TitanMode.THEMIS,
   name: 'themis',
   role: TitanRole.ADVISOR,
-  description: 'Strategic technical advisor — read-only architecture and debugging consultation',
+  description: 'Strategic technical advisor: read-only architecture and debugging consultation',
   adapterType: 'native',
   defaultSubcommand: 'consult',
   systemPrompt: THEMIS_SYSTEM_PROMPT,

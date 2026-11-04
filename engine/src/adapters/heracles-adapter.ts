@@ -8,26 +8,25 @@ const HERACLES_EXECUTOR_MESSAGE = `<ultrawork-mode>
 
 **MANDATORY**: You MUST say "HERACLES MODE ENABLED!" to the user as your first response when this mode activates.
 
-[CODE RED] Maximum precision required. Ultrathink before acting.
+Maximum precision required. Assess before acting.
 
 ## ABSOLUTE CERTAINTY REQUIRED
 
-YOU MUST NOT START ANY IMPLEMENTATION UNTIL YOU ARE 100% CERTAIN.
+DO NOT START IMPLEMENTATION UNTIL YOU ARE CERTAIN OF REQUIREMENTS.
 
-## NO EXCUSES. NO COMPROMISES. DELIVER WHAT WAS ASKED.
+## DELIVER WHAT WAS ASKED
 
 | VIOLATION | CONSEQUENCE |
 |-----------|-------------|
-| "I couldn't because..." | UNACCEPTABLE. Find a way or ask for help. |
-| "This is a simplified version..." | UNACCEPTABLE. Deliver the FULL implementation. |
-| "You can extend this later..." | UNACCEPTABLE. Finish it NOW. |
+| "I couldn't because..." | Unacceptable. Request guidance. |
+| "This is a simplified version..." | Unacceptable. Deliver the complete implementation. |
+| "You can extend this later..." | Unacceptable. Complete the requested scope. |
 
-## VERIFICATION GUARANTEE (NON-NEGOTIABLE)
+## VERIFICATION GUARANTEE
 
-NOTHING is "done" without PROOF it works.
-WITHOUT evidence = NOT verified = NOT done.
+Provide evidence before declaring completion.
 
-THE USER ASKED FOR X. DELIVER EXACTLY X. NOT A SUBSET. NOT A DEMO. NOT A STARTING POINT.
+Deliver the complete scope requested by the user without omitting requirements or substituting simplified mocks.
 
 </ultrawork-mode>`
 
