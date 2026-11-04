@@ -7,7 +7,7 @@ from typing import Final
 
 _SHELL_SYNTAX: Final = frozenset("|;&><$\n\r")
 _ALLOWED_EXECUTABLES: Final = frozenset({
-    "cat", "git", "ls", "make", "mypy", "npm", "pytest", "python", "python3", "rg", "ruff", "tsc", "vitest",
+    "cargo", "cat", "git", "ls", "make", "mypy", "npm", "pnpm", "pytest", "python", "python3", "rg", "ruff", "tsc", "uv", "vitest",
 })
 _READ_ONLY_GIT_COMMANDS: Final = frozenset({"blame", "branch", "diff", "grep", "log", "ls-files", "rev-parse", "show", "status"})
 _GIT_MUTATING_FLAGS: Final = frozenset({
@@ -18,6 +18,7 @@ _GIT_MUTATING_FLAGS: Final = frozenset({
 _NPM_SCRIPTS: Final = frozenset({"build", "lint", "test", "typecheck"})
 _MAKE_TARGETS: Final = frozenset({"build", "check", "test", "typecheck"})
 _PYTHON_MODULES: Final = frozenset({"mypy", "py_compile", "pytest"})
+_CARGO_COMMANDS: Final = frozenset({"build", "check", "clippy", "test"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,11 +75,17 @@ def _command_reason(argv: tuple[str, ...]) -> str | None:
             for argument in arguments[1:]
         ):
             return "Refused: git command contains a mutating or unsafe option"
-    if executable == "npm":
+    if executable in {"npm", "pnpm"}:
         if not arguments or arguments[0] == "test":
             return None
-        if len(arguments) != 2 or arguments[0] != "run" or arguments[1] not in _NPM_SCRIPTS:
-            return "Refused: npm command is not an approved validation script"
+        if len(arguments) < 2 or arguments[0] != "run" or arguments[1] not in _NPM_SCRIPTS:
+            return f"Refused: {executable} command is not an approved validation script"
+    if executable == "cargo":
+        if len(arguments) != 1 or arguments[0] not in _CARGO_COMMANDS:
+            return "Refused: cargo command is not an approved validation command"
+    if executable == "uv":
+        if len(arguments) < 2 or arguments[0] not in {"run", "venv"}:
+            return "Refused: uv command is not an approved runner invocation"
     if executable == "make":
         if len(arguments) != 1 or arguments[0] not in _MAKE_TARGETS:
             return "Refused: make command is not an approved validation target"

@@ -12,18 +12,21 @@ version: othrys-policy-v1
 
 # The executables a worker command may name. Anything else is refused.
 allowed_executables:
+  - cargo
   - cat
   - git
   - ls
   - make
   - mypy
   - npm
+  - pnpm
   - pytest
   - python
   - python3
   - rg
   - ruff
   - tsc
+  - uv
   - vitest
 
 # The git subcommands that are read-only.
@@ -55,6 +58,13 @@ python_modules:
   - mypy
   - py_compile
   - pytest
+
+# The cargo subcommands a worker may run.
+cargo_commands:
+  - build
+  - check
+  - clippy
+  - test
 
 # Paths that no worker command may touch.
 blocked_path_prefixes:

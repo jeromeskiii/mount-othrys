@@ -17,6 +17,8 @@ TARGETS=(
   "$ROOT_DIR/heracles/src/heracles/index.ts"
   "$ROOT_DIR/README.md"
   "$ROOT_DIR/AGENTS.md"
+  "$ROOT_DIR/.agents/skills/security-review/SKILL.md"
+  "$ROOT_DIR/.agents/skills/performance-review/SKILL.md"
 )
 
 LINTER=""

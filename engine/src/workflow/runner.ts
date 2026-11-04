@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { TitanRole, WorkflowPhase, WorkflowResult } from '../modes/types.js'
 import { TitanAdapter, TitanInput } from '../adapters/types.js'
 import { Router } from '../router.js'
@@ -7,6 +8,7 @@ import { createRunId } from '../storage/RunJournal.js'
 import type { RunJournal } from '../storage/RunJournal.js'
 import { AUDIT_ACTIONS, AUDIT_OPERATORS } from '../storage/AuditTrail.js'
 import type { AuditTrail } from '../storage/AuditTrail.js'
+import { discoverSkills, SkillRegistry } from '../skills/index.js'
 
 export interface WorkflowRunnerOptions {
   workdir?: string
@@ -91,6 +93,21 @@ export class WorkflowRunner {
         return result
       }
 
+      const targetWorkdir = options.workdir ?? options.rootDir
+      const primarySkillsDir = join(targetWorkdir, '.agents', 'skills')
+      const fallbackSkillsDir = join(options.rootDir, '.agents', 'skills')
+      const skills = await discoverSkills(primarySkillsDir)
+      if (skills.length === 0 && primarySkillsDir !== fallbackSkillsDir) {
+        skills.push(...(await discoverSkills(fallbackSkillsDir)))
+      }
+      const skillRegistry = new SkillRegistry(skills)
+      const matches = skillRegistry.findMatching(message)
+      const skillPrompt = skillRegistry.formatPromptInstructions(matches)
+
+      const effectiveSystemPrompt = skillPrompt
+        ? `${routeResult.config.systemPrompt}\n\n---\n\n${skillPrompt}`
+        : routeResult.config.systemPrompt
+
       const input: TitanInput = {
         prompt: message,
         workdir: options.workdir,
@@ -98,10 +115,11 @@ export class WorkflowRunner {
         signal: options.signal,
         correlationId,
         context: {
-          systemPrompt: routeResult.config.systemPrompt,
+          systemPrompt: effectiveSystemPrompt,
           mode: routeResult.mode,
           phase,
           correlationId,
+          activeSkills: matches.map(m => m.skill.metadata.name),
         },
       }
 

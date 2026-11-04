@@ -61,6 +61,7 @@ checks = [
     ("npm_scripts", declared.get("npm_scripts"), command["npmScripts"]),
     ("make_targets", declared.get("make_targets"), command["makeTargets"]),
     ("python_modules", declared.get("python_modules"), command["pythonModules"]),
+    ("cargo_commands", declared.get("cargo_commands"), command["cargoCommands"]),
     ("blocked_path_prefixes", declared.get("blocked_path_prefixes"), command["blockedPathPrefixes"]),
     ("blocked_command_patterns", declared.get("blocked_command_patterns"), command["blockedCommands"]),
 ]

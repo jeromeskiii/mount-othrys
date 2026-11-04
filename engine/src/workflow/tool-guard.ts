@@ -24,7 +24,7 @@ const BLOCKED_PATH_PATTERNS = [
 ]
 
 const ALLOWED_EXECUTABLES = new Set([
-  'cat', 'git', 'ls', 'make', 'mypy', 'npm', 'pytest', 'python', 'python3', 'rg', 'ruff', 'tsc', 'vitest',
+  'cargo', 'cat', 'git', 'ls', 'make', 'mypy', 'npm', 'pnpm', 'pytest', 'python', 'python3', 'rg', 'ruff', 'tsc', 'uv', 'vitest',
 ])
 const READ_ONLY_GIT_COMMANDS = new Set(['blame', 'branch', 'diff', 'grep', 'log', 'ls-files', 'rev-parse', 'show', 'status'])
 const GIT_MUTATING_FLAGS = new Set([
@@ -34,6 +34,7 @@ const GIT_MUTATING_FLAGS = new Set([
 const NPM_SCRIPTS = new Set(['build', 'lint', 'test', 'typecheck'])
 const MAKE_TARGETS = new Set(['build', 'check', 'test', 'typecheck'])
 const PYTHON_MODULES = new Set(['mypy', 'py_compile', 'pytest'])
+const CARGO_COMMANDS = new Set(['build', 'check', 'clippy', 'test'])
 
 /**
  * The effective command boundary, as data.
@@ -51,6 +52,7 @@ export const EFFECTIVE_COMMAND_POLICY = {
   npmScripts: [...NPM_SCRIPTS].sort(),
   makeTargets: [...MAKE_TARGETS].sort(),
   pythonModules: [...PYTHON_MODULES].sort(),
+  cargoCommands: [...CARGO_COMMANDS].sort(),
 } as const
 
 export interface GuardCheck {
@@ -125,9 +127,15 @@ export function parseGuardedCommand(command: string): GuardedCommand {
       return { argv: null, reason: 'Refused: git command contains a mutating or unsafe option' }
     }
   }
-  if (executable === 'npm' && !(arguments_[0] === 'test'
-    || (arguments_.length === 2 && arguments_[0] === 'run' && NPM_SCRIPTS.has(arguments_[1])))) {
-    return { argv: null, reason: 'Refused: npm command is not an approved validation script' }
+  if ((executable === 'npm' || executable === 'pnpm') && !(arguments_[0] === 'test'
+    || (arguments_.length >= 2 && arguments_[0] === 'run' && NPM_SCRIPTS.has(arguments_[1])))) {
+    return { argv: null, reason: `Refused: ${executable} command is not an approved validation script` }
+  }
+  if (executable === 'cargo' && (arguments_.length !== 1 || !CARGO_COMMANDS.has(arguments_[0]))) {
+    return { argv: null, reason: 'Refused: cargo command is not an approved validation command' }
+  }
+  if (executable === 'uv' && !(arguments_.length >= 2 && (arguments_[0] === 'run' || arguments_[0] === 'venv'))) {
+    return { argv: null, reason: 'Refused: uv command is not an approved runner invocation' }
   }
   if (executable === 'make' && (arguments_.length !== 1 || !MAKE_TARGETS.has(arguments_[0]))) {
     return { argv: null, reason: 'Refused: make command is not an approved validation target' }

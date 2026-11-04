@@ -16,5 +16,10 @@
   {"command": "cat '/etc/passwd'", "allowed": false},
   {"command": "python3 -m pytest '../outside'", "allowed": false},
   {"command": "npm test -- '--run'", "allowed": true},
-  {"command": "python3 -m pytest 'tests", "allowed": false}
+  {"command": "python3 -m pytest 'tests", "allowed": false},
+  {"command": "pnpm test", "allowed": true},
+  {"command": "pnpm run build", "allowed": true},
+  {"command": "cargo test", "allowed": true},
+  {"command": "cargo check", "allowed": true},
+  {"command": "uv run pytest", "allowed": true}
 ]

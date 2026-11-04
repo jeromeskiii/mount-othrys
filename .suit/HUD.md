@@ -2,33 +2,34 @@
 
 Repository: /Users/ohmskiii/mount-othrys
 Branch: main
-Baseline: 456ed4b
-Mission: Hardened execution kernel: boundary trials, resource limits, and correlation tracking
+Baseline: 0fe91b6
+Mission: Skill-based modularity and enterprise toolchain support
 Mission State: ACTIVE
 
-Git: added trials/ suite, scripts/run-trials.sh, othrys/tests/test_sandbox_limits.py; updated engine/src/workflow/runner.ts, engine/src/storage/RunJournal.ts, engine/src/storage/AuditTrail.ts, othrys/src/othrys/sandbox.py, othrys/src/othrys/context.py, check-all.sh, Makefile, README.md
-Touched Files: trials/runner.mjs, trials/README.md, trials/probes/*.mjs, scripts/run-trials.sh, othrys/src/othrys/sandbox.py, othrys/src/othrys/context.py, othrys/tests/test_sandbox_limits.py, engine/src/storage/RunJournal.ts, engine/src/storage/AuditTrail.ts, engine/src/workflow/runner.ts, engine/src/adapters/types.ts, engine/src/adapters/python-bridge.ts, check-all.sh, Makefile, README.md
+Git: added .agents/skills/ catalog, engine/src/skills/, othrys/src/othrys/skills.py, trials/probes/skill-injection-isolation.mjs; updated engine/src/workflow/tool-guard.ts, othrys/src/othrys/command_policy.py, .suit/policy.yaml, check-all.sh, Makefile, README.md
+Touched Files: .agents/skills/*, engine/src/skills/*, othrys/src/othrys/skills.py, engine/src/workflow/tool-guard.ts, othrys/src/othrys/command_policy.py, .suit/policy.yaml, check-all.sh, Makefile, README.md
 
 Verification:
-  boundary_trials: PASS (4 probes, 15 checks: sandbox, tool-guard, audit-tamper, resource-limits)
-  declared_policy: PASS (.suit/policy.yaml matches the enforced boundary)
+  skills_modularity: PASS (discovery, frontmatter parsing, trigger matching, context injection)
+  boundary_trials: PASS (5 probes, 18 checks: sandbox, tool-guard, audit-tamper, resource-limits, skill-isolation)
+  declared_policy: PASS (.suit/policy.yaml matches the enforced boundary, 145 lines)
+  command_policy_parity: PASS (25 cases)
   audit_trail: PASS (12 tests across auditTrail.test.ts and auditVerifyCli.test.ts)
   security_posture: PASS (Jarvis-05 posture and secrets checks clean)
   routing_parity: PASS (7 entries, 23 golden examples)
-  command_policy_parity: PASS (20 cases)
-  stop_slop: PASS (8 target files, 0 violations)
+  stop_slop: PASS (10 target files, 0 violations)
   build: pending
   typecheck: pending
   tests: pending
 
-Risk: low / boundary trials, resource limits, and correlation IDs added; all existing boundaries preserved
+Risk: low / skill modularity and enterprise toolchains added; default-deny boundaries preserved
   pending_gates: []
   violations: []
 
 Decision Engine:
   provider: DeterministicProvider
-  latest_action: boundary trials and kernel hardening
+  latest_action: skill modularity and enterprise toolchain support
   confidence: deterministic
 
-Context: retained .suit/policy.yaml, trials/ probes, AuditTrail correlation IDs; pinned engine/dist/tool-guard.js and registry.js
+Context: retained .suit/policy.yaml, trials/ probes, skills catalog; pinned engine/dist/tool-guard.js and registry.js
 Diagnostics: last_command bash check-all.sh / exit_code 0 / recent_failure none

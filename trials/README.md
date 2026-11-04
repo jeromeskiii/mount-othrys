@@ -2,7 +2,7 @@
 
 The boundary trials are an adversarial verification gate inspired by `ultron-vibra`.
 While unit tests prove that the system does what it claims under expected inputs,
-the trials suite actively attempts to **break** the security boundaries of the harness.
+the trials suite attempts to break the security boundaries of the harness.
 
 ## Running Trials
 
@@ -21,3 +21,4 @@ make trials
 | `tool-guard-rejection.mjs` | Executable allowlist & command parsing | Prevents path traversal (`../etc/passwd`), destructive command patterns (`rm -rf /`), shell chaining (`;`, `&&`, `\|`), and unapproved executables. |
 | `audit-integrity-tamper.mjs` | SHA-256 hash chaining | Prevents history rewriting, dropped intermediate records, and corrupted log lines in `.sisyphus/audit.jsonl`. |
 | `resource-limit-ceiling.mjs` | Kernel resource ceilings (`RLIMIT_FSIZE`) | Prevents runaway worker processes from filling the disk beyond `OTHRYS_MAX_FILE_BYTES`. |
+| `skill-injection-isolation.mjs` | Skill loading & trigger matching | Prevents malformed frontmatter crashes, unhandled directories, and unconstrained tool grants. |

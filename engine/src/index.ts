@@ -67,5 +67,8 @@ export type { Tool, ToolContext, ToolResult } from './tools/Tool.js'
 export { loadConfig, resolveVenvs } from './config.js'
 export type { EngineConfig } from './config.js'
 
+export type { Skill, SkillMetadata, SkillMatch } from './skills/types.js'
+export { parseFrontmatter, loadSkillFromFile, discoverSkills, SkillRegistry } from './skills/index.js'
+
 export * from './validation/schemas.js'
 export * from './validation/validators.js'
