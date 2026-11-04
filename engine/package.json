@@ -22,6 +22,7 @@
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
+    "trials": "node ../trials/runner.mjs",
     "lint": "tsc --noEmit"
   },
   "keywords": [

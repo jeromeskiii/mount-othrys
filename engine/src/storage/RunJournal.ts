@@ -7,6 +7,7 @@ export type RunStatus = 'running' | 'completed' | 'intermediate' | 'failed' | 'i
 
 export interface RunRecord {
   id: string
+  correlationId?: string
   prompt: string
   mode: string
   phase: WorkflowPhase

@@ -68,6 +68,7 @@ class EngineContext:
     mode: str = ""
     phase: str = ""
     system_prompt: str = ""
+    correlation_id: str = ""
     provider: str | None = None
     model: str | None = None
     temperature: float | None = None
@@ -87,6 +88,7 @@ class EngineContext:
                 self.mode,
                 self.phase,
                 self.system_prompt,
+                self.correlation_id,
                 self.provider,
                 self.model,
                 self.temperature,
@@ -104,11 +106,12 @@ class EngineContext:
         engine sent an unexpected payload.
         """
         if not isinstance(raw, Mapping):
-            return cls()
+            return cls(correlation_id=os.environ.get("OTHRYS_CORRELATION_ID", ""))
         return cls(
             mode=_as_text(raw.get("mode")),
             phase=_as_text(raw.get("phase")),
             system_prompt=_as_text(raw.get("systemPrompt")),
+            correlation_id=_as_text(raw.get("correlationId")) or os.environ.get("OTHRYS_CORRELATION_ID", ""),
             provider=_as_text(raw.get("provider")) or None,
             model=_as_text(raw.get("model")) or None,
             temperature=_as_float(raw.get("temperature")),

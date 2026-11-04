@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+/**
+ * Mount Othrys Boundary Trials Runner.
+ *
+ * Runs adversarial boundary probes to prove that containment, command guards,
+ * resource limits, and audit integrity hold under real attack conditions.
+ */
+import { readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const ROOT = dirname(fileURLToPath(import.meta.url))
+const PROBES_DIR = join(ROOT, 'probes')
+
+async function main() {
+  console.log('=== Mount Othrys Boundary Trials ===')
+  const probeFiles = readdirSync(PROBES_DIR).filter(f => f.endsWith('.mjs')).sort()
+
+  let totalProbes = 0
+  let passedProbes = 0
+  let failedProbes = 0
+  let skippedProbes = 0
+  let totalChecks = 0
+
+  for (const file of probeFiles) {
+    totalProbes++
+    const probePath = join(PROBES_DIR, file)
+    try {
+      const probe = await import(pathToFileURL(probePath).href)
+      const result = await probe.run()
+
+      if (result.status === 'skipped') {
+        skippedProbes++
+        console.log(`  SKIP  ${file} — ${result.reason}`)
+        continue
+      }
+
+      totalChecks += result.checks?.length ?? 0
+      if (result.status === 'passed') {
+        passedProbes++
+        console.log(`  PASS  ${file} — ${result.checks.length} check(s)`)
+        for (const c of result.checks) {
+          console.log(`        ✓ ${c.label}`)
+        }
+      } else {
+        failedProbes++
+        console.error(`  FAIL  ${file}`)
+        for (const c of result.checks ?? []) {
+          if (!c.passed) console.error(`        ✗ ${c.label}`)
+          else console.log(`        ✓ ${c.label}`)
+        }
+      }
+    } catch (error) {
+      failedProbes++
+      console.error(`  FAIL  ${file} — error executing probe: ${error.message ?? error}`)
+    }
+  }
+
+  console.log('')
+  console.log(`Summary: ${passedProbes} passed, ${failedProbes} failed, ${skippedProbes} skipped (${totalChecks} total checks)`)
+
+  if (failedProbes > 0) {
+    process.exit(1)
+  }
+}
+
+main().catch(err => {
+  console.error('Fatal error in trials runner:', err)
+  process.exit(1)
+})

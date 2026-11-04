@@ -182,3 +182,25 @@ jobs:
           pip install "${{ vars.JARVIS_SOURCE }}"
       - name: Run the security posture gate
         run: bash scripts/check-security-posture.sh
+
+  boundary-trials:
+    name: Boundary trials (adversarial probes)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install engine dependencies
+        working-directory: engine
+        run: npm install --include=dev --no-audit --no-fund
+      - name: Build engine
+        working-directory: engine
+        run: npm run build
+      - name: Install Python shared library
+        run: pip install -e ./othrys
+      - name: Run boundary trials
+        run: bash scripts/run-trials.sh

@@ -6,6 +6,7 @@ export interface TitanInput {
   workdir?: string
   session?: string
   signal?: AbortSignal
+  correlationId?: string
 }
 
 export interface TitanOutput {

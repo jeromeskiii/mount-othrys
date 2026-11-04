@@ -12,9 +12,15 @@ class SandboxUnavailableError(RuntimeError):
     pass
 
 
+MAX_CPU_SEC_ENV_VAR = "OTHRYS_MAX_CPU_SEC"
+MAX_FILE_BYTES_ENV_VAR = "OTHRYS_MAX_FILE_BYTES"
+CORRELATION_ID_ENV_VAR = "OTHRYS_CORRELATION_ID"
+
 _SAFE_ENV_VARS = frozenset({
     "PATH", "HOME", "LANG", "LC_ALL", "SHELL", "USER", "LOGNAME",
     "TMPDIR", "TERM", "PWD", "PYTHONPATH", "VIRTUAL_ENV", "NODE_PATH",
+    "OTHRYS_WRITABLE_PATHS", "OTHRYS_ALLOWED_TOOLS",
+    MAX_CPU_SEC_ENV_VAR, MAX_FILE_BYTES_ENV_VAR, CORRELATION_ID_ENV_VAR,
 })
 
 
@@ -36,6 +42,8 @@ def run_isolated(
     timeout: int,
     env: Mapping[str, str] | None = None,
     write_paths: Iterable[Path] | None = None,
+    max_cpu_seconds: int | None = None,
+    max_file_size_bytes: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
     if sys.platform != "darwin":
         raise SandboxUnavailableError("Refused: macOS Seatbelt isolation is unavailable on this platform")
@@ -62,6 +70,31 @@ def run_isolated(
         *([Path(node), Path(node).resolve()] if node else []),
     ]))
     roots = tuple(path.resolve() for path in (write_paths if write_paths is not None else (resolved_workdir,)))
+
+    env_map = dict(env if env is not None else os.environ)
+    cpu_limit = max_cpu_seconds
+    if cpu_limit is None:
+        raw_cpu = env_map.get(MAX_CPU_SEC_ENV_VAR) or os.environ.get(MAX_CPU_SEC_ENV_VAR)
+        if raw_cpu and raw_cpu.isdigit():
+            cpu_limit = int(raw_cpu)
+
+    file_limit = max_file_size_bytes
+    if file_limit is None:
+        raw_file = env_map.get(MAX_FILE_BYTES_ENV_VAR) or os.environ.get(MAX_FILE_BYTES_ENV_VAR)
+        if raw_file and raw_file.isdigit():
+            file_limit = int(raw_file)
+
+    def _apply_rlimits() -> None:
+        try:
+            import resource
+
+            if cpu_limit is not None and cpu_limit > 0:
+                resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
+            if file_limit is not None and file_limit > 0:
+                resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))
+        except Exception:
+            pass
+
     return subprocess.run(
         (sandbox_exec, "-p", _seatbelt_profile(resolved_workdir, child_paths, roots), str(executable_path), *argv[1:]),
         capture_output=True,
@@ -69,6 +102,7 @@ def run_isolated(
         cwd=str(resolved_workdir),
         timeout=timeout,
         env=env,
+        preexec_fn=_apply_rlimits,
     )
 
 

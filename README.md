@@ -223,17 +223,19 @@ The current gate covers TypeScript builds, strict Python type checks, all
 package tests, 20 cross-language command-policy cases, 23 canonical routing
 examples, Stop-Slop prompt compliance (8 core prompt and doc files), Humanizer
 provider verification, declared policy parity against the enforced boundary,
-and security posture verification via Jarvis-05. Atlas verification is
-fail-closed: missing or failing verification evidence halts execution.
-Remaining risks include historical audit logs in `docs/` that retain prior
-prose, host-level sandbox hardening outside macOS Seatbelt, and live model
+security posture verification via Jarvis-05, and adversarial boundary trials
+(Seatbelt escape, tool guard rejection, audit tampering, and resource ceilings).
+Atlas verification is fail-closed: missing or failing verification evidence halts
+execution. Remaining risks include historical audit logs in `docs/` that retain
+prior prose, host-level sandbox hardening outside macOS Seatbelt, and live model
 availability when running offline inference.
 
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
-tools, while native provider requests honor the persisted engine token budget. Local run journals live
-under `<workdir>/.sisyphus/runs/`, and every execution appends to a hash-chained audit log at
-`<workdir>/.sisyphus/audit.jsonl` verified by `mount-othrys audit-verify`.
+tools, while native provider requests honor the persisted engine token budget. Worker subprocesses
+run with kernel resource limits (`RLIMIT_FSIZE`, `RLIMIT_CPU`). Local run journals live under
+`<workdir>/.sisyphus/runs/`, and every execution appends to a hash-chained audit log at
+`<workdir>/.sisyphus/audit.jsonl` with request correlation IDs, verified by `mount-othrys audit-verify`.
 
 [`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) documents repository remediations with
 evidence and residual risks. The report covers engine context propagation, a single canonical

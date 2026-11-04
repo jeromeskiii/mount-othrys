@@ -117,6 +117,9 @@ export function buildTitanInvocation(
   // "unrestricted", so an omitted variable would silently re-open the hole.
   env[ALLOWED_TOOLS_ENV_VAR] = resolveAllowedTools(titan.mode).join(',')
   env[WRITABLE_PATHS_ENV_VAR] = titan.writablePaths.join(',')
+  if (input.correlationId) {
+    env.OTHRYS_CORRELATION_ID = input.correlationId
+  }
 
   return { pythonBin, args, env, cwd: input.workdir ?? rootDir }
 }

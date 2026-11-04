@@ -16,6 +16,8 @@ export interface AuditEntry {
   action: string
   /** Who or what caused it. */
   operator: string
+  /** Correlation ID linking all entries within a single logical request. */
+  correlationId: string
   /** When it happened, as an ISO-8601 timestamp. */
   at: string
   /** The hash of the previous entry, or the genesis marker for the first. */
@@ -48,6 +50,7 @@ export function hashAuditEntry(entry: Omit<AuditEntry, 'hash'>): string {
     entry.subject,
     entry.action,
     entry.operator,
+    entry.correlationId ?? '',
     entry.at,
     entry.previousHash,
   ])
@@ -86,6 +89,7 @@ export class AuditTrail {
     subject: string
     action: string
     operator: string
+    correlationId?: string
     at?: string
   }): Promise<AuditEntry> {
     await mkdir(join(this.file, '..'), { recursive: true })
@@ -96,6 +100,7 @@ export class AuditTrail {
       subject: input.subject,
       action: input.action,
       operator: input.operator,
+      correlationId: input.correlationId ?? input.subject,
       at: input.at ?? new Date().toISOString(),
       previousHash,
     }
@@ -183,6 +188,7 @@ export class AuditTrail {
         subject: parsed.subject,
         action: parsed.action,
         operator: parsed.operator,
+        correlationId: parsed.correlationId ?? '',
         at: parsed.at,
         previousHash: parsed.previousHash,
       })

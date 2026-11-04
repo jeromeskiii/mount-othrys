@@ -1,4 +1,4 @@
-.PHONY: all test typecheck typecheck-ts typecheck-py typecheck-py-strict build check check-policy check-posture check-slop clean setup
+.PHONY: all test typecheck typecheck-ts typecheck-py typecheck-py-strict build check check-policy check-posture check-slop trials clean setup
 
 PYTHONPATH := othrys/src:atlas/src:coeus/src:iapetus/src:talos/src:kronos/src
 PY_TITANS := atlas coeus iapetus talos kronos
@@ -53,9 +53,12 @@ check-posture:
 check-slop:
 	bash scripts/check-prompt-slop.sh
 
+trials:
+	bash scripts/run-trials.sh
+
 # Builds are part of the gate: CI ran them, the local target did not, so a
 # build break (or a dist/ that no longer matches src/) went unnoticed locally.
-check: build typecheck test check-policy check-posture check-slop
+check: build typecheck test check-policy check-posture check-slop trials
 
 clean:
 	cd engine && npm run clean || true

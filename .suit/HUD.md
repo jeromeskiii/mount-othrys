@@ -2,14 +2,15 @@
 
 Repository: /Users/ohmskiii/mount-othrys
 Branch: main
-Baseline: 25310c4
-Mission: Declared boundary, audit trail, and security posture
+Baseline: 456ed4b
+Mission: Hardened execution kernel: boundary trials, resource limits, and correlation tracking
 Mission State: ACTIVE
 
-Git: modified check-all.sh, Makefile, README.md, engine/src/cli.ts, engine/src/modes/registry.ts, engine/src/workflow/runner.ts, engine/src/workflow/tool-guard.ts; added .suit/, engine/scripts/policy-declaration.mjs, engine/src/storage/AuditTrail.ts, engine/tests/auditTrail.test.ts, engine/tests/auditVerifyCli.test.ts, engine/tests/policyDeclaration.test.ts, scripts/check-policy-declaration.sh, scripts/check-security-posture.sh
-Touched Files: .suit/policy.yaml, .suit/HUD.md, scripts/check-policy-declaration.sh, scripts/check-security-posture.sh, engine/scripts/policy-declaration.mjs, engine/src/storage/AuditTrail.ts, engine/tests/auditTrail.test.ts, engine/tests/auditVerifyCli.test.ts, engine/tests/policyDeclaration.test.ts, engine/src/workflow/tool-guard.ts, engine/src/modes/registry.ts, engine/src/workflow/runner.ts, engine/src/cli.ts, check-all.sh, Makefile, README.md
+Git: added trials/ suite, scripts/run-trials.sh, othrys/tests/test_sandbox_limits.py; updated engine/src/workflow/runner.ts, engine/src/storage/RunJournal.ts, engine/src/storage/AuditTrail.ts, othrys/src/othrys/sandbox.py, othrys/src/othrys/context.py, check-all.sh, Makefile, README.md
+Touched Files: trials/runner.mjs, trials/README.md, trials/probes/*.mjs, scripts/run-trials.sh, othrys/src/othrys/sandbox.py, othrys/src/othrys/context.py, othrys/tests/test_sandbox_limits.py, engine/src/storage/RunJournal.ts, engine/src/storage/AuditTrail.ts, engine/src/workflow/runner.ts, engine/src/adapters/types.ts, engine/src/adapters/python-bridge.ts, check-all.sh, Makefile, README.md
 
 Verification:
+  boundary_trials: PASS (4 probes, 15 checks: sandbox, tool-guard, audit-tamper, resource-limits)
   declared_policy: PASS (.suit/policy.yaml matches the enforced boundary)
   audit_trail: PASS (12 tests across auditTrail.test.ts and auditVerifyCli.test.ts)
   security_posture: PASS (Jarvis-05 posture and secrets checks clean)
@@ -20,14 +21,14 @@ Verification:
   typecheck: pending
   tests: pending
 
-Risk: low / one declared-policy gate, one audit trail, and one posture gate added; no existing enforcement weakened
+Risk: low / boundary trials, resource limits, and correlation IDs added; all existing boundaries preserved
   pending_gates: []
   violations: []
 
 Decision Engine:
   provider: DeterministicProvider
-  latest_action: declared-policy gate, audit trail, and security posture
+  latest_action: boundary trials and kernel hardening
   confidence: deterministic
 
-Context: retained .suit/policy.yaml, engine command-guard lists, Titan scope lists, AuditTrail; pinned engine/dist/tool-guard.js and registry.js
+Context: retained .suit/policy.yaml, trials/ probes, AuditTrail correlation IDs; pinned engine/dist/tool-guard.js and registry.js
 Diagnostics: last_command bash check-all.sh / exit_code 0 / recent_failure none

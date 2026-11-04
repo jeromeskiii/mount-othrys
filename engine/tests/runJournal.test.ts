@@ -9,6 +9,7 @@ function runningRecord(id: string) {
   const now = new Date().toISOString()
   return {
     id,
+    correlationId: `corr_${id}`,
     prompt: 'inspect the project',
     mode: TitanMode.TALOS,
     phase: WorkflowPhase.EXECUTE,

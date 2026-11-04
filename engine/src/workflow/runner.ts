@@ -13,6 +13,7 @@ export interface WorkflowRunnerOptions {
   verifyTarget?: boolean
   session?: string
   titanOverride?: string
+  correlationId?: string
   apiKeys?: Record<string, string>
   venvs?: Record<string, string>
   rootDir: string
@@ -56,20 +57,22 @@ export class WorkflowRunner {
     this.eventBus?.emit('phase:start', { phase, mode: routeResult.mode })
 
     const runId = this.journal ? createRunId() : undefined
+    const correlationId = options.correlationId ?? (runId ? `corr_${runId}` : `corr_${Date.now()}`)
     try {
       if (this.journal && runId) {
         await this.journal.start({
           id: runId,
+          correlationId,
           prompt: message,
           mode: routeResult.mode,
           phase,
           status: 'running',
           startedAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
-          metadata: { reason: routeResult.reason },
+          metadata: { reason: routeResult.reason, correlationId },
         })
       }
-      await this.audit(runId, AUDIT_ACTIONS.runStarted, routeResult.mode)
+      await this.audit(runId, AUDIT_ACTIONS.runStarted, routeResult.mode, correlationId)
 
       const adapter = this.adapters.get(routeResult.mode) ?? this.adapters.get(String(routeResult.mode))
       if (!adapter) {
@@ -77,14 +80,14 @@ export class WorkflowRunner {
           mode: routeResult.mode,
           phase: WorkflowPhase.ROUTE,
           output: `No adapter found for mode: ${routeResult.mode}`,
-          metadata: { reason: routeResult.reason, error: 'missing_adapter', ...(runId ? { runId } : {}) },
+          metadata: { reason: routeResult.reason, error: 'missing_adapter', correlationId, ...(runId ? { runId } : {}) },
           status: 'failed',
           verification: {
             passed: false,
             checks: [{ name: 'adapter', passed: false, detail: `No adapter for ${routeResult.mode}` }],
           },
         }
-        await this.finishJournal(runId, result)
+        await this.finishJournal(runId, result, correlationId)
         return result
       }
 
@@ -93,10 +96,12 @@ export class WorkflowRunner {
         workdir: options.workdir,
         session: options.session,
         signal: options.signal,
+        correlationId,
         context: {
           systemPrompt: routeResult.config.systemPrompt,
           mode: routeResult.mode,
           phase,
+          correlationId,
         },
       }
 
@@ -146,19 +151,19 @@ export class WorkflowRunner {
         mode: routeResult.mode,
         phase,
         output: result.output,
-        metadata: { ...result.metadata, reason: routeResult.reason, ...(runId ? { runId } : {}) },
+        metadata: { ...result.metadata, reason: routeResult.reason, correlationId, ...(runId ? { runId } : {}) },
         verification,
         status: targetVerificationFailed ? 'failed' : (result.status ?? (verification.passed ? 'completed' : 'failed')),
       }
 
-      await this.finishJournal(runId, workflowResult)
+      await this.finishJournal(runId, workflowResult, correlationId)
       this.eventBus?.emit('workflow:complete', { result: workflowResult })
       return workflowResult
     } catch (error) {
       if (this.journal && runId) {
         await this.failJournal(runId, error)
       }
-      await this.audit(runId, AUDIT_ACTIONS.runFailed, 'error')
+      await this.audit(runId, AUDIT_ACTIONS.runFailed, 'error', correlationId)
       throw error
     }
   }
@@ -170,13 +175,14 @@ export class WorkflowRunner {
    * evidence, and losing a run because the evidence could not be written
    * would hide the run entirely.
    */
-  private async audit(runId: string | undefined, action: string, subject: string): Promise<void> {
+  private async audit(runId: string | undefined, action: string, subject: string, correlationId?: string): Promise<void> {
     if (!this.auditTrail) return
     try {
       await this.auditTrail.append({
         subject: runId ?? subject,
         action,
         operator: this.operator,
+        correlationId,
       })
     } catch {
       // The trail is best-effort for the run path; `audit-verify` reports
@@ -184,7 +190,7 @@ export class WorkflowRunner {
     }
   }
 
-  private async finishJournal(runId: string | undefined, result: WorkflowResult): Promise<void> {
+  private async finishJournal(runId: string | undefined, result: WorkflowResult, correlationId?: string): Promise<void> {
     if (!this.journal || !runId) return
     await this.journal.complete(runId, {
       status: result.status,
@@ -199,6 +205,7 @@ export class WorkflowRunner {
       runId,
       result.status === 'failed' ? AUDIT_ACTIONS.runFailed : AUDIT_ACTIONS.runCompleted,
       result.mode,
+      correlationId,
     )
   }
 

@@ -17,11 +17,13 @@ describe('AuditTrail', () => {
       subject: 'run_1',
       action: AUDIT_ACTIONS.runStarted,
       operator: 'cli',
+      correlationId: 'corr_test_123',
     })
 
     expect(entry.subject).toBe('run_1')
     expect(entry.action).toBe(AUDIT_ACTIONS.runStarted)
     expect(entry.operator).toBe('cli')
+    expect(entry.correlationId).toBe('corr_test_123')
     expect(entry.previousHash).toBe('genesis')
     expect(entry.hash).toHaveLength(64)
   })
@@ -130,12 +132,14 @@ describe('AuditTrail', () => {
       subject: 'a',
       action: 'run.started',
       operator: 'cli',
+      correlationId: 'corr_1',
       at: '2026-11-04T00:00:00.000Z',
       previousHash: 'genesis',
     }
 
     expect(hashAuditEntry(content)).toBe(hashAuditEntry({ ...content }))
     expect(hashAuditEntry(content)).not.toBe(hashAuditEntry({ ...content, operator: 'agent' }))
+    expect(hashAuditEntry(content)).not.toBe(hashAuditEntry({ ...content, correlationId: 'corr_2' }))
     expect(hashAuditEntry(content)).not.toBe(hashAuditEntry({ ...content, previousHash: 'other' }))
   })
 })

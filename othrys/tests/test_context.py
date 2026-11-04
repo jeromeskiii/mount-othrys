@@ -60,6 +60,7 @@ def test_engine_envelope_round_trips() -> None:
             "mode": "iapetus",
             "phase": "execute",
             "systemPrompt": "You are Iapetus.",
+            "correlationId": "corr_abc123",
             "provider": "openai",
             "model": "claude-x",
             "maxTokens": 2048,
@@ -70,10 +71,11 @@ def test_engine_envelope_round_trips() -> None:
 
     context = parse_context(raw)
 
-    assert (context.mode, context.phase, context.system_prompt, context.provider) == (
+    assert (context.mode, context.phase, context.system_prompt, context.correlation_id, context.provider) == (
         "iapetus",
         "execute",
         "You are Iapetus.",
+        "corr_abc123",
         "openai",
     )
     assert (
