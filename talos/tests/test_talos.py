@@ -89,6 +89,91 @@ def test_orchestrator_todo_lifecycle():
     assert orch.is_done()
 
 
+def test_orchestrator_sync_counter():
+    from talos.orchestrator import TalosOrchestrator, make_todo
+    from pathlib import Path
+    orch = TalosOrchestrator(Path("/tmp"))
+    orch.todos.append(make_todo("todo-005", "Fifth task"))
+    t = orch.add("Sixth task")
+    assert t.id == "todo-006"
+
+
+def test_cmd_todos_default_persistence(tmp_path, capsys):
+    import argparse
+    from talos.cli import cmd_todos
+    from talos.session import load_session
+
+    # 1. Add todo without --session-id
+    args1 = argparse.Namespace(
+        workdir=str(tmp_path),
+        session_id=None,
+        add=["Initial task"],
+        titan="",
+        json=False,
+        done=None,
+        cancel=None,
+        filter="all",
+    )
+    cmd_todos(args1)
+    out1 = capsys.readouterr().out
+    assert "Added: todo-001 — Initial task" in out1
+
+    # 2. Verify default session exists and has the todo
+    sess = load_session("default", tmp_path)
+    assert sess is not None
+    assert len(sess.todos) == 1
+    assert sess.todos[0]["id"] == "todo-001"
+    assert sess.todos[0]["content"] == "Initial task"
+
+    # 3. Add second todo without --session-id
+    args2 = argparse.Namespace(
+        workdir=str(tmp_path),
+        session_id=None,
+        add=["Follow-up task"],
+        titan="talos",
+        json=False,
+        done=None,
+        cancel=None,
+        filter="all",
+    )
+    cmd_todos(args2)
+    out2 = capsys.readouterr().out
+    assert "Added: todo-002 — Follow-up task" in out2
+
+    # 4. List todos without --session-id
+    args3 = argparse.Namespace(
+        workdir=str(tmp_path),
+        session_id=None,
+        add=[],
+        titan="",
+        json=True,
+        done=None,
+        cancel=None,
+        filter="all",
+    )
+    cmd_todos(args3)
+    out3 = capsys.readouterr().out
+    assert "todo-001" in out3
+    assert "todo-002" in out3
+
+    # 5. Complete todo-001
+    args4 = argparse.Namespace(
+        workdir=str(tmp_path),
+        session_id=None,
+        add=[],
+        titan="",
+        json=False,
+        done="todo-001",
+        cancel=None,
+        filter="all",
+    )
+    cmd_todos(args4)
+
+    sess_updated = load_session("default", tmp_path)
+    assert sess_updated is not None
+    assert sess_updated.todos[0]["status"] == "done"
+
+
 def test_titan_router_plan():
     from talos.titan_router import route_request, TITAN_COEUS
     r = route_request("plan this feature for me")

@@ -23,7 +23,16 @@ from .prompts import (
     OPEN_ENDED_HANDLER_SYSTEM,
     AMBIGUOUS_HANDLER_SYSTEM,
 )
-from .session import create_session, load_session, save_session, append_message, update_todos, list_sessions
+from .session import (
+    create_session,
+    load_session,
+    save_session,
+    append_message,
+    update_todos,
+    list_sessions,
+    get_or_create_session,
+    DEFAULT_SESSION_ID,
+)
 from .titan_router import (
     route_request,
     resolve_titan_command,
@@ -45,11 +54,22 @@ def _print(obj: object, *, as_json: bool = False) -> None:
 def _session_todos_to_runtime(todos: list[dict[str, Any]]) -> list[Todo]:
     runtime: list[Todo] = []
     for raw in todos:
+        raw_status = raw.get("status", TodoStatus.PENDING.value)
+        if isinstance(raw_status, TodoStatus):
+            status = raw_status
+        else:
+            status_str = str(raw_status)
+            if status_str.startswith("TodoStatus."):
+                status_str = status_str.split(".", 1)[1].lower()
+            try:
+                status = TodoStatus(status_str)
+            except ValueError:
+                status = TodoStatus.PENDING
         runtime.append(
             Todo(
                 id=str(raw.get("id", "")),
                 content=str(raw.get("content", "")),
-                status=TodoStatus(str(raw.get("status", TodoStatus.PENDING.value))),
+                status=status,
                 titan=str(raw.get("titan", "")),
                 priority=str(raw.get("priority", "high")),
                 notes=[str(n) for n in raw.get("notes", [])],
@@ -252,30 +272,31 @@ def cmd_ask(args: argparse.Namespace) -> None:
 def cmd_todos(args: argparse.Namespace) -> None:
     workdir = _workdir(args)
     orch = TalosOrchestrator(workdir)
-    session = None
+    session_id = args.session_id or DEFAULT_SESSION_ID
+    session = load_session(session_id, workdir)
 
-    if args.session_id:
-        session = load_session(args.session_id, workdir)
-        if session:
-            orch.todos = _session_todos_to_runtime(session.todos)
+    if session:
+        orch.todos = _session_todos_to_runtime(session.todos)
+        orch.sync_counter()
 
     if args.add:
+        if session is None:
+            session = get_or_create_session(session_id, workdir)
         for item in args.add:
             t = orch.add(item, titan=args.titan or "")
             if not args.json:
                 print(f"Added: {t.id} — {t.content}")
-            if args.session_id and session:
-                update_todos(session, [t.__dict__ for t in orch.todos], workdir)
+        update_todos(session, [t.to_dict() for t in orch.todos], workdir)
 
     elif args.done:
         orch.complete(args.done)
-        if args.session_id and session:
-            update_todos(session, [t.__dict__ for t in orch.todos], workdir)
+        if session:
+            update_todos(session, [t.to_dict() for t in orch.todos], workdir)
 
     elif args.cancel:
         orch.cancel(args.cancel)
-        if args.session_id and session:
-            update_todos(session, [t.__dict__ for t in orch.todos], workdir)
+        if session:
+            update_todos(session, [t.to_dict() for t in orch.todos], workdir)
 
     else:
         todos = orch.todos
@@ -319,6 +340,8 @@ def main() -> None:
     s.set_defaults(func=cmd_session)
 
     s = sub.add_parser("todos", help="manage todo list")
+    s.add_argument("--root", default=None, help="project root")
+    s.add_argument("--workdir", default=None, help="working directory")
     s.add_argument("--add", action="append", default=[], help="add todo")
     s.add_argument("--done", default=None, help="complete a todo by id")
     s.add_argument("--cancel", default=None, help="cancel a todo by id")

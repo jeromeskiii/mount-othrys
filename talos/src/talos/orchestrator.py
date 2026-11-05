@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 from othrys.sandbox import SandboxUnavailableError, run_isolated, safe_env
 
@@ -28,6 +29,18 @@ class Todo:
     notes: list[str] = field(default_factory=list)
     created_at: str = ""
     updated_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "content": self.content,
+            "status": self.status.value,
+            "titan": self.titan,
+            "priority": self.priority,
+            "notes": list(self.notes),
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
 
 
 def _now() -> str:
@@ -52,7 +65,21 @@ class TalosOrchestrator:
         self.todos: list[Todo] = []
         self._counter = 0
 
+    def sync_counter(self) -> None:
+        max_idx = 0
+        for t in self.todos:
+            if t.id.startswith("todo-"):
+                try:
+                    idx = int(t.id.split("-", 1)[1])
+                    if idx > max_idx:
+                        max_idx = idx
+                except ValueError:
+                    pass
+        if max_idx > self._counter:
+            self._counter = max_idx
+
     def add(self, content: str, titan: str = "", priority: str = "high") -> Todo:
+        self.sync_counter()
         self._counter += 1
         tid = f"todo-{self._counter:03d}"
         todo = make_todo(tid, content, titan, priority)

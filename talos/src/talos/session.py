@@ -67,6 +67,9 @@ def create_session(
     return session
 
 
+DEFAULT_SESSION_ID = "default"
+
+
 def load_session(session_id: str, workdir: Path | str | None = None) -> TalosSession | None:
     directory = _ensure_dir(workdir)
     path = directory / f"{session_id}.json"
@@ -74,6 +77,24 @@ def load_session(session_id: str, workdir: Path | str | None = None) -> TalosSes
         return None
     data = json.loads(path.read_text())
     return TalosSession(**data)
+
+
+def get_or_create_session(
+    session_id: str = DEFAULT_SESSION_ID,
+    workdir: Path | str | None = None,
+    objective: str = "",
+) -> TalosSession:
+    existing = load_session(session_id, workdir)
+    if existing is not None:
+        return existing
+    session = TalosSession(
+        session_id=session_id,
+        created_at=_now(),
+        updated_at=_now(),
+        objective=objective or f"Session {session_id}",
+    )
+    _save(session, workdir)
+    return session
 
 
 def save_session(session: TalosSession, workdir: Path | str | None = None) -> None:
