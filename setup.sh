@@ -5,10 +5,12 @@
 
 set -e
 
-if [ "$(uname -s)" != "Darwin" ]; then
-    echo "Error: runtime sandboxing currently requires macOS (Seatbelt)." >&2
-    echo "Linux is supported for static checks only until a Linux sandbox is provided." >&2
+if [ "$(uname -s)" != "Darwin" ] && [ "$(uname -s)" != "Linux" ]; then
+    echo "Error: unsupported operating system $(uname -s)." >&2
     exit 1
+fi
+if [ "$(uname -s)" = "Linux" ] && ! command -v bwrap >/dev/null 2>&1; then
+    echo "Warning: 'bwrap' (bubblewrap) is not installed. Runtime sandboxing requires bwrap on Linux." >&2
 fi
 
 RED='\033[0;31m'

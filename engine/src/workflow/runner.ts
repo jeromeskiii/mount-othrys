@@ -13,6 +13,7 @@ import { discoverSkills, SkillRegistry } from '../skills/index.js'
 export interface WorkflowRunnerOptions {
   workdir?: string
   verifyTarget?: boolean
+  verifyCommands?: string[]
   session?: string
   titanOverride?: string
   correlationId?: string
@@ -152,9 +153,18 @@ export class WorkflowRunner {
 
       let verification = { passed: result.passed, checks: result.checks }
       let targetVerificationFailed = false
-      if (options.verifyTarget && options.workdir && !result.metadata.cancelled) {
+      const shouldVerify = Boolean(options.verifyTarget || (options.verifyCommands && options.verifyCommands.length > 0))
+      if (shouldVerify && options.workdir && !result.metadata.cancelled) {
         this.eventBus?.emit('verification:start', { mode: routeResult.mode })
-        const envChecks = await runVerifications({ workdir: options.workdir, rootDir: options.rootDir })
+        const customCommands = options.verifyCommands?.map((command, index) => ({
+          name: `custom-${index + 1}`,
+          command,
+        }))
+        const envChecks = await runVerifications({
+          workdir: options.workdir,
+          rootDir: options.rootDir,
+          ...(customCommands ? { commands: customCommands } : {}),
+        })
         // Merge instead of replace: environment checks must not mask a failed
         // Titan run (e.g. spawn/exit failures) — all checks must pass.
         verification = {

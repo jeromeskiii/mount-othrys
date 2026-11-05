@@ -56,6 +56,13 @@ def test_safe_env_requires_explicit_secret_allowlist() -> None:
     }
 
 
+def test_bwrap_unavailable_raises(tmp_path: Path, monkeypatch) -> None:
+    from othrys.sandbox import _run_bwrap_isolated, SandboxUnavailableError
+    monkeypatch.setattr("shutil.which", lambda cmd: None)
+    with pytest.raises(SandboxUnavailableError, match="bubblewrap"):
+        _run_bwrap_isolated(["echo", "hi"], workdir=tmp_path, timeout=5)
+
+
 def test_seatbelt_profile_has_narrow_process_and_filesystem_rules(tmp_path: Path) -> None:
     profile = _seatbelt_profile(tmp_path, (Path("/usr/bin/python3"),))
 

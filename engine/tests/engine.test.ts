@@ -165,6 +165,21 @@ describe('ModeEngine', () => {
     expect(result.status).toBe('failed')
   })
 
+  it('executes custom verification commands when provided', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-custom-verify-'))
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+    const result = await engine.run('hello', {
+      workdir,
+      verifyCommands: ['cargo check --help'],
+    })
+
+    const isolated = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
+    expect(result.verification.passed).toBe(isolated)
+    expect(result.verification.checks[0]?.name).toBe('custom-1')
+  })
+
   it('records the workflow lifecycle when a journal is supplied', async () => {
     const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-run-journal-'))
     const journal = new FileRunJournal(workdir)

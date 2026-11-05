@@ -45,8 +45,18 @@ def run_isolated(
     max_cpu_seconds: int | None = None,
     max_file_size_bytes: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    if sys.platform == "linux":
+        return _run_bwrap_isolated(
+            argv,
+            workdir=workdir,
+            timeout=timeout,
+            env=env,
+            write_paths=write_paths,
+            max_cpu_seconds=max_cpu_seconds,
+            max_file_size_bytes=max_file_size_bytes,
+        )
     if sys.platform != "darwin":
-        raise SandboxUnavailableError("Refused: macOS Seatbelt isolation is unavailable on this platform")
+        raise SandboxUnavailableError(f"Refused: isolation is unavailable on platform '{sys.platform}'")
 
     sandbox_exec = shutil.which("sandbox-exec")
     if sandbox_exec is None:
@@ -174,3 +184,89 @@ def _seatbelt_profile(
 
 def _quote(path: Path) -> str:
     return str(path).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _run_bwrap_isolated(
+    argv: Sequence[str],
+    *,
+    workdir: Path,
+    timeout: int,
+    env: Mapping[str, str] | None = None,
+    write_paths: Iterable[Path] | None = None,
+    max_cpu_seconds: int | None = None,
+    max_file_size_bytes: int | None = None,
+) -> subprocess.CompletedProcess[str]:
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
+        raise SandboxUnavailableError("Refused: Linux isolation requires 'bwrap' (bubblewrap)")
+
+    resolved_workdir = workdir.resolve()
+    roots = tuple(path.resolve() for path in (write_paths if write_paths is not None else (resolved_workdir,)))
+    home = Path.home().resolve()
+    protected_paths = (
+        home / ".ssh",
+        home / ".aws",
+        home / ".azure",
+        home / ".config" / "gcloud",
+        home / ".config" / "gh",
+        home / ".docker" / "config.json",
+        home / ".kube",
+        home / ".npmrc",
+        home / ".git-credentials",
+        Path("/root"),
+    )
+
+    bwrap_cmd: list[str] = [
+        bwrap,
+        "--unshare-all",
+        "--die-with-parent",
+        "--ro-bind", "/", "/",
+        "--proc", "/proc",
+        "--dev", "/dev",
+        "--tmpfs", "/tmp",
+    ]
+    for root in roots:
+        bwrap_cmd.extend(["--bind", str(root), str(root)])
+    for protected in protected_paths:
+        if protected.exists():
+            bwrap_cmd.extend(["--tmpfs", str(protected)])
+
+    bwrap_cmd.extend([
+        "--chdir", str(resolved_workdir),
+        "--",
+        *argv,
+    ])
+
+    env_map = dict(env if env is not None else os.environ)
+    cpu_limit = max_cpu_seconds
+    if cpu_limit is None:
+        raw_cpu = env_map.get(MAX_CPU_SEC_ENV_VAR) or os.environ.get(MAX_CPU_SEC_ENV_VAR)
+        if raw_cpu and raw_cpu.isdigit():
+            cpu_limit = int(raw_cpu)
+
+    file_limit = max_file_size_bytes
+    if file_limit is None:
+        raw_file = env_map.get(MAX_FILE_BYTES_ENV_VAR) or os.environ.get(MAX_FILE_BYTES_ENV_VAR)
+        if raw_file and raw_file.isdigit():
+            file_limit = int(raw_file)
+
+    def _apply_rlimits() -> None:
+        try:
+            import resource
+
+            if cpu_limit is not None and cpu_limit > 0:
+                resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
+            if file_limit is not None and file_limit > 0:
+                resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))
+        except Exception:
+            pass
+
+    return subprocess.run(
+        bwrap_cmd,
+        capture_output=True,
+        text=True,
+        cwd=str(resolved_workdir),
+        timeout=timeout,
+        env=env,
+        preexec_fn=_apply_rlimits,
+    )

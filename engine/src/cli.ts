@@ -29,7 +29,8 @@ program
   .option('--workdir <dir>', 'working directory', '.')
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
-  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; workdir?: string; retries?: string }) => {
+  .option('--verify-command <command>', 'run custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; workdir?: string; retries?: string }) => {
     const result = route(message)
     if (opts.json) {
       console.log(JSON.stringify({
@@ -52,6 +53,7 @@ program
         rootDir: config.rootDir,
         workdir,
         verifyTarget: opts.verify,
+        verifyCommands: opts.verifyCommand,
         signal: cancellation.signal,
         maxAttempts: attemptsFromRetries(opts.retries),
       })
@@ -134,8 +136,9 @@ program
   .option('--workdir <dir>', 'working directory', '.')
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
+  .option('--verify-command <command>', 'run custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--json', 'output as JSON')
-  .action(async (message: string, opts: { titan?: string; verify?: boolean; workdir?: string; json?: boolean; retries?: string }) => {
+  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; workdir?: string; json?: boolean; retries?: string }) => {
     if (opts.titan) {
       try {
         getTitan(opts.titan)
@@ -152,6 +155,7 @@ program
       workdir,
       titanOverride: opts.titan,
       verifyTarget: opts.verify,
+      verifyCommands: opts.verifyCommand,
       signal: cancellation.signal,
       maxAttempts: attemptsFromRetries(opts.retries),
     })
