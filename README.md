@@ -201,6 +201,9 @@ when using the `humanizer` provider (`http://127.0.0.1:8080/completion`).
 # Explicitly opt in before target project build, test, or lint scripts can run.
 ./bin/mount-othrys ask --verify "fix the auth bug" --workdir <project>
 
+# Run specific validation commands on polyglot targets (Cargo, Make, npm)
+./bin/mount-othrys ask --verify-command "cargo test -p jj-lib" --workdir <project> "fix the bug"
+
 # Inspect, replay, or clean durable local runs
 ./bin/mount-othrys runs list --workdir <project>
 ./bin/mount-othrys runs retry <run-id> --workdir <project> --retries 1
@@ -223,12 +226,13 @@ The current gate covers TypeScript builds, strict Python type checks, all
 package tests, 28 cross-language command-policy cases, 23 canonical routing
 examples, Stop-Slop prompt compliance (10 core prompt and doc files), Humanizer
 provider verification, declared policy parity against the enforced boundary,
-polyglot target verification across Node, Python, and Cargo workspaces,
+polyglot target verification across Node, Python, Cargo, and Make workspaces,
+cross-IDE domain skill discovery across .agents and .claude formats,
 security posture verification via Jarvis-05, and adversarial boundary trials
 (Seatbelt escape, tool guard rejection, audit tampering, and resource ceilings).
 Atlas verification is fail-closed: missing or failing verification evidence halts
-execution. Remaining risks include host-level sandbox hardening outside macOS Seatbelt
-(Linux runtime sandbox pending), live model provider key availability for end-to-end
+execution. Remaining risks include host-level sandbox hardening where bwrap is
+not installed on Linux, live model provider key availability for end-to-end
 reasoning, and compiler build-script execution boundaries inside complex polyglot workspaces.
 
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
