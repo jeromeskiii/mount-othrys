@@ -96,8 +96,12 @@ export class WorkflowRunner {
 
       const targetWorkdir = options.workdir ?? options.rootDir
       const primarySkillsDir = join(targetWorkdir, '.agents', 'skills')
+      const claudeSkillsDir = join(targetWorkdir, '.claude', 'skills')
       const fallbackSkillsDir = join(options.rootDir, '.agents', 'skills')
       const skills = await discoverSkills(primarySkillsDir)
+      if (skills.length === 0) {
+        skills.push(...(await discoverSkills(claudeSkillsDir)))
+      }
       if (skills.length === 0 && primarySkillsDir !== fallbackSkillsDir) {
         skills.push(...(await discoverSkills(fallbackSkillsDir)))
       }

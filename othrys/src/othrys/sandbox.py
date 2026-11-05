@@ -66,12 +66,12 @@ def run_isolated(
     executable = Path(argv[0])
     executable_path = Path(shutil.which(argv[0]) or argv[0]).resolve()
 
-    # On macOS, /usr/bin/git is an xcrun wrapper that breaks in sandboxes without Xcode permissions.
-    # Prefer the underlying developer tools git binary if available.
-    if argv[0] == "git" and str(executable_path) == "/usr/bin/git":
+    # On macOS, /usr/bin/git and /usr/bin/make are xcrun wrappers that break in sandboxes without Xcode permissions.
+    # Prefer the underlying developer tools binary if available.
+    if argv[0] in ("git", "make") and str(executable_path) in ("/usr/bin/git", "/usr/bin/make"):
         for candidate in (
-            Path("/Applications/Xcode.app/Contents/Developer/usr/bin/git"),
-            Path("/Library/Developer/CommandLineTools/usr/bin/git"),
+            Path(f"/Applications/Xcode.app/Contents/Developer/usr/bin/{argv[0]}"),
+            Path(f"/Library/Developer/CommandLineTools/usr/bin/{argv[0]}"),
         ):
             if candidate.exists():
                 executable_path = candidate
@@ -155,7 +155,12 @@ def _seatbelt_profile(
         path for path in (
             Path("/Applications/Xcode.app/Contents/Developer"),
             Path("/Library/Developer/CommandLineTools"),
+            Path("/opt/homebrew"),
+            Path("/usr/local"),
+            Path("/bin"),
+            Path("/usr/bin"),
             Path.home() / ".local",
+            Path.home() / "go",
         ) if path.exists()
     ]
     toolchain_rules = " ".join(f'(subpath "{_quote(path)}")' for path in toolchains)

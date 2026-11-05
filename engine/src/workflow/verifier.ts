@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { access, readdir, readFile } from 'node:fs/promises'
+import { access, mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { VerificationCheck, VerificationResult } from '../modes/types.js'
@@ -93,12 +93,14 @@ async function runIsolatedCommand(
 ): Promise<{ stdout: string; stderr: string }> {
   const pythonPath = join(rootDir, 'othrys', 'src')
   const existingPythonPath = process.env.PYTHONPATH
+  const sandboxTmp = join(workdir, '.othrys-tmp')
+  await mkdir(sandboxTmp, { recursive: true }).catch(() => {})
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     LANG: process.env.LANG,
     LC_ALL: process.env.LC_ALL,
-    TMPDIR: process.env.TMPDIR,
+    TMPDIR: sandboxTmp,
     PYTHONPATH: existingPythonPath ? `${pythonPath}:${existingPythonPath}` : pythonPath,
   }
   const runnerArgs = [
@@ -108,12 +110,16 @@ async function runIsolatedCommand(
     '--',
     ...argv,
   ]
-  return execFileAsync(process.env.OTHRYS_PYTHON ?? 'python3', runnerArgs, {
-    cwd: workdir,
-    env,
-    timeout: timeoutMs,
-    maxBuffer: 5 * 1024 * 1024,
-  })
+  try {
+    return await execFileAsync(process.env.OTHRYS_PYTHON ?? 'python3', runnerArgs, {
+      cwd: workdir,
+      env,
+      timeout: timeoutMs,
+      maxBuffer: 5 * 1024 * 1024,
+    })
+  } finally {
+    await rm(sandboxTmp, { recursive: true, force: true }).catch(() => {})
+  }
 }
 
 async function defaultCommands(workdir: string): Promise<VerificationCommand[]> {
@@ -141,6 +147,18 @@ async function defaultCommands(workdir: string): Promise<VerificationCommand[]> 
   if (await fileExists(join(workdir, 'Cargo.toml'))) {
     commands.push({ name: 'cargo-check', argv: ['cargo', 'check'] })
     commands.push({ name: 'cargo-test', argv: ['cargo', 'test'] })
+  }
+
+  const makePath = join(workdir, 'Makefile')
+  if (await fileExists(makePath)) {
+    try {
+      const content = await readFile(makePath, 'utf8')
+      if (/^check:/m.test(content)) commands.push({ name: 'make-check', argv: ['make', 'check'] })
+      else if (/^test:/m.test(content)) commands.push({ name: 'make-test', argv: ['make', 'test'] })
+      else if (/^build:/m.test(content)) commands.push({ name: 'make-build', argv: ['make', 'build'] })
+    } catch {
+      // Ignore unreadable Makefile
+    }
   }
   return commands
 }

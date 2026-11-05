@@ -37,10 +37,18 @@ export class SkillRegistry {
         }
       }
 
-      // 2. Name match
-      if (loweredPrompt.includes(skill.metadata.name.toLowerCase())) {
+      // 2. Name match (exact, normalized, or tokenized words)
+      const name = skill.metadata.name.toLowerCase()
+      const normalizedName = name.replace(/[-_]/g, ' ')
+      if (loweredPrompt.includes(name) || loweredPrompt.includes(normalizedName)) {
         score += 8
         if (!matchedTrigger) matchedTrigger = skill.metadata.name
+      } else {
+        const nameTokens = name.split(/[-_]/).filter(t => t.length > 2)
+        if (nameTokens.length > 1 && nameTokens.every(t => loweredPrompt.includes(t))) {
+          score += 6
+          if (!matchedTrigger) matchedTrigger = skill.metadata.name
+        }
       }
 
       // 3. Significant description words match
