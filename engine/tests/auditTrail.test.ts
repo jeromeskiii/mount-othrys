@@ -127,6 +127,20 @@ describe('AuditTrail', () => {
     expect(entries.filter(entry => entry.endsWith('.lock'))).toEqual([])
   })
 
+  it('maintains a valid hash chain under concurrent appends', async () => {
+    const { audit } = await trail()
+    const count = 15
+    await Promise.all(
+      Array.from({ length: count }, (_, i) =>
+        audit.append({ subject: `item-${i}`, action: 'run.started', operator: 'cli', correlationId: `corr-${i}` }),
+      ),
+    )
+
+    const verification = await audit.verify()
+    expect(verification.valid).toBe(true)
+    expect(verification.entries).toBe(count)
+  })
+
   it('hashes the content and the chain link together', () => {
     const content = {
       subject: 'a',

@@ -21,5 +21,8 @@
   {"command": "pnpm run build", "allowed": true},
   {"command": "cargo test", "allowed": true},
   {"command": "cargo check", "allowed": true},
+  {"command": "cargo check --workspace", "allowed": true},
+  {"command": "cargo test -p jj-lib", "allowed": true},
+  {"command": "cat '~/.ssh/id_rsa'", "allowed": false},
   {"command": "uv run pytest", "allowed": true}
 ]

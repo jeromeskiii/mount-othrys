@@ -55,8 +55,24 @@ def run_isolated(
     resolved_workdir = workdir.resolve()
     executable = Path(argv[0])
     executable_path = Path(shutil.which(argv[0]) or argv[0]).resolve()
+
+    # On macOS, /usr/bin/git is an xcrun wrapper that breaks in sandboxes without Xcode permissions.
+    # Prefer the underlying developer tools git binary if available.
+    if argv[0] == "git" and str(executable_path) == "/usr/bin/git":
+        for candidate in (
+            Path("/Applications/Xcode.app/Contents/Developer/usr/bin/git"),
+            Path("/Library/Developer/CommandLineTools/usr/bin/git"),
+        ):
+            if candidate.exists():
+                executable_path = candidate
+                break
+
     runtime = Path(sys.executable).resolve()
     node = shutil.which("node")
+    rustc = shutil.which("rustc")
+    cargo = shutil.which("cargo")
+    cc = shutil.which("cc")
+    clang = shutil.which("clang")
     python_app = runtime.parent.parent / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
     child_paths = tuple(dict.fromkeys([
         executable,
@@ -68,6 +84,12 @@ def run_isolated(
         Path("/bin/bash"),
         Path("/usr/bin/env"),
         *([Path(node), Path(node).resolve()] if node else []),
+        *([Path(rustc), Path(rustc).resolve()] if rustc else []),
+        *([Path(cargo), Path(cargo).resolve()] if cargo else []),
+        *([Path(cc), Path(cc).resolve()] if cc else []),
+        *([Path(clang), Path(clang).resolve()] if clang else []),
+        Path("/usr/bin/cc"),
+        Path("/usr/bin/clang"),
     ]))
     roots = tuple(path.resolve() for path in (write_paths if write_paths is not None else (resolved_workdir,)))
 
@@ -112,6 +134,14 @@ def _seatbelt_profile(
     write_paths: tuple[Path, ...] | None = None,
 ) -> str:
     exec_rules = " ".join(f'(literal "{_quote(path)}")' for path in executable_paths)
+    toolchains = [
+        path for path in (
+            Path("/Applications/Xcode.app/Contents/Developer"),
+            Path("/Library/Developer/CommandLineTools"),
+        ) if path.exists()
+    ]
+    toolchain_rules = " ".join(f'(subpath "{_quote(path)}")' for path in toolchains)
+    extra_exec = f" {toolchain_rules}" if toolchain_rules else ""
     home = Path.home().resolve()
     protected_paths = (
         home / ".ssh",
@@ -133,7 +163,7 @@ def _seatbelt_profile(
         "(deny default)",
         "(deny network*)",
         "(allow process-fork)",
-        f"(allow process-exec* {exec_rules})",
+        f'(allow process-exec* {exec_rules}{extra_exec} (subpath "{_quote(workdir)}"))',
         "(allow signal (target self))",
         "(allow sysctl-read)",
         "(allow file-read*)",

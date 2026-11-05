@@ -114,6 +114,7 @@ run_python_titan() {
     fi
     
     cd "$titan_dir"
+    export PYTHONPATH="$titan_dir/src:$MOUNT_OTHRYS_ROOT/othrys/src:$MOUNT_OTHRYS_ROOT/atlas/src:$MOUNT_OTHRYS_ROOT/coeus/src:$MOUNT_OTHRYS_ROOT/iapetus/src:$MOUNT_OTHRYS_ROOT/talos/src:$MOUNT_OTHRYS_ROOT/kronos/src:${PYTHONPATH:-}"
     exec "$python_bin" -m "$titan" "$@"
 }
 
@@ -121,7 +122,7 @@ case "${1:-help}" in
     help|--help|-h)
         show_help
         ;;
-    route|titan|ask|config|runs)
+    route|titan|ask|config|runs|audit-verify)
         run_engine "$@"
         ;;
     run)

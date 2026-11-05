@@ -35,6 +35,25 @@ const NPM_SCRIPTS = new Set(['build', 'lint', 'test', 'typecheck'])
 const MAKE_TARGETS = new Set(['build', 'check', 'test', 'typecheck'])
 const PYTHON_MODULES = new Set(['mypy', 'py_compile', 'pytest'])
 const CARGO_COMMANDS = new Set(['build', 'check', 'clippy', 'test'])
+const CARGO_SAFE_FLAGS = new Set([
+  '--all', '--all-features', '--all-targets', '--benches', '--bins', '--examples',
+  '--frozen', '--future-incompat-report', '--lib', '--locked', '--no-default-features',
+  '--offline', '--quiet', '--release', '--tests', '--verbose', '--workspace',
+  '-q', '-v',
+])
+const CARGO_PARAM_FLAGS = new Set(['--bench', '--bin', '--example', '--package', '--test', '-p'])
+const SAFE_IDENTIFIER = /^[a-zA-Z0-9_-]+$/
+
+function isSafeCargoArg(arg: string, prev: string): boolean {
+  if (CARGO_PARAM_FLAGS.has(prev)) return SAFE_IDENTIFIER.test(arg)
+  if (CARGO_SAFE_FLAGS.has(arg) || arg === '--' || SAFE_IDENTIFIER.test(arg)) return true
+  for (const param of CARGO_PARAM_FLAGS) {
+    if (arg.startsWith(`${param}=`)) {
+      return SAFE_IDENTIFIER.test(arg.slice(param.length + 1))
+    }
+  }
+  return false
+}
 
 /**
  * The effective command boundary, as data.
@@ -131,8 +150,17 @@ export function parseGuardedCommand(command: string): GuardedCommand {
     || (arguments_.length >= 2 && arguments_[0] === 'run' && NPM_SCRIPTS.has(arguments_[1])))) {
     return { argv: null, reason: `Refused: ${executable} command is not an approved validation script` }
   }
-  if (executable === 'cargo' && (arguments_.length !== 1 || !CARGO_COMMANDS.has(arguments_[0]))) {
-    return { argv: null, reason: 'Refused: cargo command is not an approved validation command' }
+  if (executable === 'cargo') {
+    if (!arguments_.length || !CARGO_COMMANDS.has(arguments_[0])) {
+      return { argv: null, reason: 'Refused: cargo command is not an approved validation command' }
+    }
+    let prev = ''
+    for (const argument of arguments_.slice(1)) {
+      if (!isSafeCargoArg(argument, prev)) {
+        return { argv: null, reason: 'Refused: cargo command contains an unapproved option or target' }
+      }
+      prev = argument
+    }
   }
   if (executable === 'uv' && !(arguments_.length >= 2 && (arguments_[0] === 'run' || arguments_[0] === 'venv'))) {
     return { argv: null, reason: 'Refused: uv command is not an approved runner invocation' }
@@ -212,6 +240,7 @@ function isOutsideWorkdir(argument: string): boolean {
   const equals = argument.indexOf('=')
   if (equals >= 0) candidates.push(argument.slice(equals + 1))
   return candidates.some(candidate => candidate.startsWith('/')
+    || candidate.startsWith('~')
     || candidate === '..'
     || candidate.startsWith('../')
     || candidate.includes('/../'))

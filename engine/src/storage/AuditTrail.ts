@@ -93,21 +93,23 @@ export class AuditTrail {
     at?: string
   }): Promise<AuditEntry> {
     await mkdir(join(this.file, '..'), { recursive: true })
-
-    const entries = await this.read()
-    const previousHash = entries.length > 0 ? entries[entries.length - 1].hash : AUDIT_GENESIS
-    const content: Omit<AuditEntry, 'hash'> = {
-      subject: input.subject,
-      action: input.action,
-      operator: input.operator,
-      correlationId: input.correlationId ?? input.subject,
-      at: input.at ?? new Date().toISOString(),
-      previousHash,
-    }
-    const entry: AuditEntry = { ...content, hash: hashAuditEntry(content) }
-
-    await this.appendLocked(entry)
-    return entry
+    const lockPath = `${this.file}.lock`
+    return await withLock(lockPath, async () => {
+      const entries = await this.read()
+      const previousHash = entries.length > 0 ? entries[entries.length - 1].hash : AUDIT_GENESIS
+      const content: Omit<AuditEntry, 'hash'> = {
+        subject: input.subject,
+        action: input.action,
+        operator: input.operator,
+        correlationId: input.correlationId ?? input.subject,
+        at: input.at ?? new Date().toISOString(),
+        previousHash,
+      }
+      const entry: AuditEntry = { ...content, hash: hashAuditEntry(content) }
+      await writeFile(this.file, `${JSON.stringify(entry)}\n`, { flag: 'a', mode: 0o600 })
+      await chmod(this.file, 0o600)
+      return entry
+    })
   }
 
   /** Every entry, in order. */
@@ -215,29 +217,13 @@ export class AuditTrail {
     return { valid: true, entries }
   }
 
-  /**
-   * Append one entry under an exclusive lock.
-   *
-   * The lock file is separate from the trail so a crashed writer cannot
-   * corrupt it. The lock is an exclusive create, the same pattern the engine
-   * already uses for its configuration file, so two writers cannot both chain
-   * from the same tip and fork the chain.
-   */
-  private async appendLocked(entry: AuditEntry): Promise<void> {
-    await mkdir(join(this.file, '..'), { recursive: true })
-    const lockPath = `${this.file}.lock`
-    await withLock(lockPath, async () => {
-      await writeFile(this.file, `${JSON.stringify(entry)}\n`, { flag: 'a', mode: 0o600 })
-      await chmod(this.file, 0o600)
-    })
-  }
 }
 
 const LOCK_TIMEOUT_MS = 10_000
 const LOCK_WAIT_MS = 10
 
-function waitForLock(): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_WAIT_MS)
+function waitForLock(): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, LOCK_WAIT_MS))
 }
 
 /**
@@ -263,7 +249,7 @@ async function withLock<T>(lockPath: string, action: () => Promise<T>): Promise<
       if (Date.now() - started >= LOCK_TIMEOUT_MS) {
         throw new Error(`Timed out waiting for audit lock: ${lockPath}`)
       }
-      waitForLock()
+      await waitForLock()
     }
   }
 

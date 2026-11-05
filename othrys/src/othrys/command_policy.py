@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shlex
 from dataclasses import dataclass
 from typing import Final
@@ -19,6 +20,25 @@ _NPM_SCRIPTS: Final = frozenset({"build", "lint", "test", "typecheck"})
 _MAKE_TARGETS: Final = frozenset({"build", "check", "test", "typecheck"})
 _PYTHON_MODULES: Final = frozenset({"mypy", "py_compile", "pytest"})
 _CARGO_COMMANDS: Final = frozenset({"build", "check", "clippy", "test"})
+_CARGO_SAFE_FLAGS: Final = frozenset({
+    "--all", "--all-features", "--all-targets", "--benches", "--bins", "--examples",
+    "--frozen", "--future-incompat-report", "--lib", "--locked", "--no-default-features",
+    "--offline", "--quiet", "--release", "--tests", "--verbose", "--workspace",
+    "-q", "-v",
+})
+_CARGO_PARAM_FLAGS: Final = frozenset({"--bench", "--bin", "--example", "--package", "--test", "-p"})
+_SAFE_IDENTIFIER: Final = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+
+def _is_safe_cargo_arg(arg: str, prev: str) -> bool:
+    if prev in _CARGO_PARAM_FLAGS:
+        return bool(_SAFE_IDENTIFIER.match(arg))
+    if arg in _CARGO_SAFE_FLAGS or arg == "--" or _SAFE_IDENTIFIER.match(arg):
+        return True
+    for param in _CARGO_PARAM_FLAGS:
+        if arg.startswith(f"{param}="):
+            return bool(_SAFE_IDENTIFIER.match(arg[len(param) + 1:]))
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +76,7 @@ def _is_outside_workdir(argument: str) -> bool:
         candidates.append(argument.split("=", 1)[1])
     return any(
         candidate.startswith("/")
+        or candidate.startswith("~")
         or candidate == ".."
         or candidate.startswith("../")
         or "/../" in candidate
@@ -81,8 +102,13 @@ def _command_reason(argv: tuple[str, ...]) -> str | None:
         if len(arguments) < 2 or arguments[0] != "run" or arguments[1] not in _NPM_SCRIPTS:
             return f"Refused: {executable} command is not an approved validation script"
     if executable == "cargo":
-        if len(arguments) != 1 or arguments[0] not in _CARGO_COMMANDS:
+        if not arguments or arguments[0] not in _CARGO_COMMANDS:
             return "Refused: cargo command is not an approved validation command"
+        prev = ""
+        for arg in arguments[1:]:
+            if not _is_safe_cargo_arg(arg, prev):
+                return "Refused: cargo command contains an unapproved option or target"
+            prev = arg
     if executable == "uv":
         if len(arguments) < 2 or arguments[0] not in {"run", "venv"}:
             return "Refused: uv command is not an approved runner invocation"

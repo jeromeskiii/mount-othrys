@@ -220,15 +220,16 @@ make check
 ```
 
 The current gate covers TypeScript builds, strict Python type checks, all
-package tests, 20 cross-language command-policy cases, 23 canonical routing
-examples, Stop-Slop prompt compliance (8 core prompt and doc files), Humanizer
+package tests, 28 cross-language command-policy cases, 23 canonical routing
+examples, Stop-Slop prompt compliance (10 core prompt and doc files), Humanizer
 provider verification, declared policy parity against the enforced boundary,
+polyglot target verification across Node, Python, and Cargo workspaces,
 security posture verification via Jarvis-05, and adversarial boundary trials
 (Seatbelt escape, tool guard rejection, audit tampering, and resource ceilings).
 Atlas verification is fail-closed: missing or failing verification evidence halts
-execution. Remaining risks include historical audit logs in `docs/` that retain
-prior prose, host-level sandbox hardening outside macOS Seatbelt, and live model
-availability when running offline inference.
+execution. Remaining risks include host-level sandbox hardening outside macOS Seatbelt
+(Linux runtime sandbox pending), live model provider key availability for end-to-end
+reasoning, and compiler build-script execution boundaries inside complex polyglot workspaces.
 
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write

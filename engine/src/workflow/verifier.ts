@@ -137,6 +137,11 @@ async function defaultCommands(workdir: string): Promise<VerificationCommand[]> 
       commands.push({ name: 'python-compile', argv: ['python3', '-m', 'py_compile', ...files] })
     }
   }
+
+  if (await fileExists(join(workdir, 'Cargo.toml'))) {
+    commands.push({ name: 'cargo-check', argv: ['cargo', 'check'] })
+    commands.push({ name: 'cargo-test', argv: ['cargo', 'test'] })
+  }
   return commands
 }
 
