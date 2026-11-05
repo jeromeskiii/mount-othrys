@@ -100,6 +100,13 @@ def run_isolated(
         *([Path(clang), Path(clang).resolve()] if clang else []),
         Path("/usr/bin/cc"),
         Path("/usr/bin/clang"),
+        Path("/usr/bin/readlink"),
+        Path("/usr/bin/sed"),
+        Path("/usr/bin/printf"),
+        Path("/usr/bin/uname"),
+        Path("/usr/bin/dirname"),
+        Path("/usr/bin/basename"),
+        Path("/bin/pwd"),
     ]))
     roots = tuple(path.resolve() for path in (write_paths if write_paths is not None else (resolved_workdir,)))
 
@@ -148,6 +155,7 @@ def _seatbelt_profile(
         path for path in (
             Path("/Applications/Xcode.app/Contents/Developer"),
             Path("/Library/Developer/CommandLineTools"),
+            Path.home() / ".local",
         ) if path.exists()
     ]
     toolchain_rules = " ".join(f'(subpath "{_quote(path)}")' for path in toolchains)
