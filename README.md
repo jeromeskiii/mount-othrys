@@ -231,9 +231,12 @@ cross-IDE domain skill discovery across .agents and .claude formats,
 security posture verification via Jarvis-05, and adversarial boundary trials
 (Seatbelt escape, tool guard rejection, audit tampering, and resource ceilings).
 Atlas verification is fail-closed: missing or failing verification evidence halts
-execution. Remaining risks include host-level sandbox hardening where bwrap is
-not installed on Linux, live model provider key availability for end-to-end
-reasoning, and compiler build-script execution boundaries inside complex polyglot workspaces.
+execution. The verifier creates scratch space outside the target workdir and
+grants that directory as an explicit sandbox write root, so target-project Git
+scans do not mistake verifier temporary files for project files. Remaining risks include
+host-level sandbox hardening where bwrap is not installed on Linux, live model
+provider key availability for end-to-end reasoning, and compiler build-script
+execution boundaries inside complex polyglot workspaces.
 
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
@@ -248,3 +251,13 @@ routing table, and follow-on findings with per-finding impact, root cause, and v
 Supporting detail lives in [`docs/REMEDIATION.md`](docs/REMEDIATION.md),
 [`docs/CI-GUARDRAIL.md`](docs/CI-GUARDRAIL.md), and the [`docs/validation/`](docs/validation/)
 evidence archive.
+
+### 2026-11-07 validation
+
+- Targeted verifier regression: **PASS** (13/13 engine tests).
+- Sandbox tests: **PASS** (16/16 Python tests).
+- Full Mount Othrys gate: **PASS** (123 engine, 15 Themis, 10 Heracles,
+  149 Python, and 18 boundary checks).
+- Target exo-f5-max build and lint through the verifier: **PASS**.
+- Full exo-f5-max tests through Seatbelt exceeded the 180-second target timeout;
+  a direct target run passed with 808 passed, 0 failed, and 6 skipped.

@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process'
-import { access, mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { VerificationCheck, VerificationResult } from '../modes/types.js'
@@ -91,10 +93,11 @@ async function runIsolatedCommand(
   timeoutMs: number,
   rootDir = resolve(import.meta.dirname, '../../..'),
 ): Promise<{ stdout: string; stderr: string }> {
-  const pythonPath = join(rootDir, 'othrys', 'src')
+  const repositoryRoot = resolve(import.meta.dirname, '../../..')
+  const pythonRoot = existsSync(join(rootDir, 'othrys', 'src')) ? rootDir : repositoryRoot
+  const pythonPath = join(pythonRoot, 'othrys', 'src')
   const existingPythonPath = process.env.PYTHONPATH
-  const sandboxTmp = join(workdir, '.othrys-tmp')
-  await mkdir(sandboxTmp, { recursive: true }).catch(() => {})
+  const sandboxTmp = await mkdtemp(join(tmpdir(), 'mount-othrys-verify-'))
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
@@ -107,6 +110,7 @@ async function runIsolatedCommand(
     '-m', 'othrys.sandbox_runner',
     '--workdir', workdir,
     '--timeout', String(Math.max(1, Math.ceil(timeoutMs / 1000))),
+    '--write-path', sandboxTmp,
     '--',
     ...argv,
   ]

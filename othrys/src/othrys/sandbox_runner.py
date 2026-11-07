@@ -12,6 +12,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run one argv through the Othrys OS sandbox")
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--timeout", type=int, required=True)
+    parser.add_argument("--write-path", type=Path, action="append", default=[])
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -25,6 +26,7 @@ def main() -> int:
             workdir=args.workdir,
             timeout=args.timeout,
             env=safe_env(),
+            write_paths=(args.workdir, *args.write_path),
         )
     except SandboxUnavailableError as error:
         print(str(error), file=sys.stderr)

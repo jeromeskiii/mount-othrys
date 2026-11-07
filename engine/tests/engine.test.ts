@@ -139,6 +139,25 @@ describe('ModeEngine', () => {
     }
   })
 
+  it('keeps target verification temporary files outside the target workdir', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-temp-verify-'))
+    await writeFile(join(workdir, 'verify.js'), [
+      "const fs = require('node:fs')",
+      "const path = require('node:path')",
+      "const os = require('node:os')",
+      "fs.writeFileSync(path.join(os.tmpdir(), 'target-verification-marker'), 'ran')",
+    ].join(';'))
+    await writeFile(join(workdir, 'package.json'), JSON.stringify({
+      scripts: { test: 'node verify.js' },
+    }))
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+    await engine.run('hello', { workdir, verifyTarget: true })
+
+    expect(existsSync(join(workdir, '.othrys-tmp'))).toBe(false)
+  })
+
   it('fails closed when --verify discovers no checks', async () => {
     const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-empty-verify-'))
     const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])

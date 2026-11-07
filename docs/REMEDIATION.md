@@ -211,7 +211,9 @@ artifact, persisted engine settings and budgets, the undeclared `npx tsx` depend
 mypy versions, missing engine package contents, command-policy parity coverage, and Atlas's
 fail-open verification paths. The live OpenAI Heracles smoke test also completed successfully in
 a disposable workdir. The runtime-critical sandbox runner and parity fixtures are now tracked and
-included in the remediation change rather than remaining untracked working-tree files.
+included in the remediation change rather than remaining untracked working-tree files. Target
+verification scratch space is also isolated in a system temporary directory and removed after each
+check, so it cannot pollute the target repository's Git file list.
 
 1. **Electron/Tauri `contextIsolation` remains an upstream integration risk.** It is outside this
    repository's engine and Python worker path and still needs review in the host application.
@@ -231,6 +233,9 @@ included in the remediation change rather than remaining untracked working-tree 
    credentials and remains an operational verification step outside the deterministic test suite.
 7. **No performance baseline is maintained.** Throughput, concurrency, latency, and resource targets
    remain deployment-specific and are not established by `check-all.sh`.
+8. **Abrupt verifier termination can leave an external temporary directory behind.** Normal completion,
+    failure, and timeout paths remove the directory; operating-system temporary-file cleanup remains the
+    fallback after a process kill.
 
 The current local validation also runs the command-policy parity gate (20 cases) in both
 `check-all.sh` and CI. Atlas now returns `FAIL` for failed checks and `INCONCLUSIVE` when no
