@@ -274,11 +274,14 @@ on Linux, live model provider key availability for end-to-end reasoning, compile
 build-script execution boundaries inside complex polyglot workspaces, and the fact
 that the Stop-Slop gate does not yet cover `engine/src/**` (the engine's Titan
 descriptions still carry em dashes and adverbs that the rulebook rejects).
-
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
 tools, while native provider requests honor the persisted engine token budget. Worker subprocesses
-run with kernel resource limits (`RLIMIT_FSIZE`, `RLIMIT_CPU`). Local run journals live under
+run with kernel resource limits. `OTHRYS_MAX_FILE_BYTES` caps the size of a file a worker may
+write (`RLIMIT_FSIZE`), `OTHRYS_MAX_CPU_SEC` caps its CPU time (`RLIMIT_CPU`),
+`OTHRYS_MAX_PROCESSES` caps how many processes it may fork (`RLIMIT_NPROC`), and
+`OTHRYS_MAX_ADDRESS_SPACE_BYTES` caps its address space (`RLIMIT_AS`, honoured where the kernel
+accepts it). Local run journals live under
 `<workdir>/.sisyphus/runs/`, and every execution appends to a hash-chained audit log at
 `<workdir>/.sisyphus/audit.jsonl` with request correlation IDs, verified by `mount-othrys audit-verify`.
 
@@ -295,9 +298,9 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 Full Mount Othrys gate: **PASS** (12/12 steps, exit 0).
 
 - TypeScript builds and strict type checks: **PASS** (engine, themis, heracles).
-- TypeScript tests: **PASS** (132 engine, 15 Themis, 10 Heracles).
+- TypeScript tests: **PASS** (133 engine, 15 Themis, 10 Heracles).
 - Python type checks: **PASS** (58 files aggregate; 6 packages strict, `othrys` included).
-- Python tests: **PASS** (159).
+- Python tests: **PASS** (165).
 - Cross-language command-policy parity: **PASS** (26 cases).
 - Cross-language routing parity: **PASS** (7 entries, 23 golden examples).
 - Declared policy against the enforced boundary: **PASS** (145 lines).

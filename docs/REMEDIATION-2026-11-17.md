@@ -126,13 +126,45 @@ workflow state". It now names the draft and the command that continues it.
 
 ---
 
+## Follow-up — the named next action and the adjacent hardening
+
+### F-1 — The blocked-tool list is now declared and checked
+
+`.suit/policy.yaml` stated the granted tools and the writable roots but not the
+blocked tools, so a Titan's capability statement was only half declared. The
+declaration now carries `titan_tool_blocked`, the gate compares it against the
+engine's registry, and the gate also refuses a boundary where a tool is both
+blocked and granted.
+
+**Evidence.** The gate reports `PASS: declared policy matches the enforced boundary
+(169 lines declared)`. Two negative controls: dropping one entry from the
+declaration fails the gate with `titan_tool_blocked.themis`, and adding `read`
+to Atlas's blocked list fails it with `titan atlas: 'read' is both blocked and
+granted`. Regression test: `engine/tests/policyDeclaration.test.ts`.
+
+The blocked list remains descriptive. The enforced boundary is still
+`titan_python_tools`.
+
+### F-2 — More kernel ceilings
+
+The sandbox set `RLIMIT_CPU` and `RLIMIT_FSIZE` and nothing else. It now also
+requests `RLIMIT_NPROC` (`OTHRYS_MAX_PROCESSES`) and `RLIMIT_AS`
+(`OTHRYS_MAX_ADDRESS_SPACE_BYTES`), and the duplicated limit logic in the
+Seatbelt and bubblewrap paths is now one resolver and one applier.
+
+**Evidence.** `run_isolated` with `OTHRYS_MAX_PROCESSES=1` makes the worker's
+`fork()` fail with `EAGAIN`; the same command without the ceiling forks
+successfully. macOS refuses to lower `RLIMIT_AS`, so a refused ceiling is
+skipped instead of failing the run — Linux is where `RLIMIT_AS` bites.
+Regression tests: `othrys/tests/test_sandbox_limits.py`.
+
+---
+
 ## Residual risks
 
 - The Stop-Slop gate still does not cover `engine/src/**`; the engine's Titan descriptions carry
   em dashes and adverbs that the rulebook rejects. Covering it means rewriting user-facing text
   and is left for a separate pass.
-- `toolBlocked` in the engine's registry is descriptive and is neither declared in
-  `.suit/policy.yaml` nor compared by the policy gate.
 - The Python command guard implements no blocked-pattern list, so the parity fixture covers only
   the cases it lists.
 - The Linux bubblewrap path is covered by the trial runner's availability check and by the CI

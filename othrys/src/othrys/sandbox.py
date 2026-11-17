@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -14,6 +15,8 @@ class SandboxUnavailableError(RuntimeError):
 
 MAX_CPU_SEC_ENV_VAR = "OTHRYS_MAX_CPU_SEC"
 MAX_FILE_BYTES_ENV_VAR = "OTHRYS_MAX_FILE_BYTES"
+MAX_ADDRESS_SPACE_BYTES_ENV_VAR = "OTHRYS_MAX_ADDRESS_SPACE_BYTES"
+MAX_PROCESSES_ENV_VAR = "OTHRYS_MAX_PROCESSES"
 CORRELATION_ID_ENV_VAR = "OTHRYS_CORRELATION_ID"
 
 _SAFE_ENV_VARS = frozenset({
@@ -21,7 +24,9 @@ _SAFE_ENV_VARS = frozenset({
     "TMPDIR", "TERM", "PWD", "PYTHONPATH", "VIRTUAL_ENV", "NODE_PATH",
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
     "OTHRYS_WRITABLE_PATHS", "OTHRYS_ALLOWED_TOOLS",
-    MAX_CPU_SEC_ENV_VAR, MAX_FILE_BYTES_ENV_VAR, CORRELATION_ID_ENV_VAR,
+    MAX_CPU_SEC_ENV_VAR, MAX_FILE_BYTES_ENV_VAR,
+    MAX_ADDRESS_SPACE_BYTES_ENV_VAR, MAX_PROCESSES_ENV_VAR,
+    CORRELATION_ID_ENV_VAR,
 })
 
 
@@ -34,6 +39,72 @@ def safe_env(
     values = source if source is not None else os.environ
     allowed = _SAFE_ENV_VARS | frozenset(allowed_extra)
     return {key: value for key, value in values.items() if key in allowed}
+
+
+@dataclass(frozen=True)
+class ResourceLimits:
+    """The kernel ceilings applied to an isolated worker."""
+
+    cpu_seconds: int | None = None
+    file_size_bytes: int | None = None
+    address_space_bytes: int | None = None
+    processes: int | None = None
+
+
+def _limit_from_env(
+    env: Mapping[str, str],
+    name: str,
+) -> int | None:
+    raw = env.get(name) or os.environ.get(name)
+    if raw and raw.isdigit():
+        value = int(raw)
+        return value if value > 0 else None
+    return None
+
+
+def resolve_resource_limits(
+    env: Mapping[str, str],
+    *,
+    max_cpu_seconds: int | None = None,
+    max_file_size_bytes: int | None = None,
+) -> ResourceLimits:
+    """Read the requested ceilings, preferring an explicit argument over the environment."""
+    return ResourceLimits(
+        cpu_seconds=max_cpu_seconds if max_cpu_seconds is not None else _limit_from_env(env, MAX_CPU_SEC_ENV_VAR),
+        file_size_bytes=(
+            max_file_size_bytes if max_file_size_bytes is not None else _limit_from_env(env, MAX_FILE_BYTES_ENV_VAR)
+        ),
+        address_space_bytes=_limit_from_env(env, MAX_ADDRESS_SPACE_BYTES_ENV_VAR),
+        processes=_limit_from_env(env, MAX_PROCESSES_ENV_VAR),
+    )
+
+
+def apply_resource_limits(limits: ResourceLimits) -> None:
+    """Apply the ceilings to this process, which becomes the sandboxed child.
+
+    The ceilings are best-effort: a platform without `resource` still runs, it
+    just runs without them. Every ceiling is opt-in, so an unset limit leaves
+    the corresponding resource untouched.
+    """
+    try:
+        import resource
+    except ImportError:
+        return
+
+    ceilings = (
+        (resource.RLIMIT_CPU, limits.cpu_seconds),
+        (resource.RLIMIT_FSIZE, limits.file_size_bytes),
+        (resource.RLIMIT_AS, limits.address_space_bytes),
+        (resource.RLIMIT_NPROC, limits.processes),
+    )
+    for which, value in ceilings:
+        if value is None or value <= 0:
+            continue
+        try:
+            resource.setrlimit(which, (value, value))
+        except (ValueError, OSError):
+            # A limit the kernel refuses is a missing ceiling, not a failed run.
+            continue
 
 
 def run_isolated(
@@ -121,29 +192,11 @@ def run_isolated(
     ]))
     roots = tuple(path.resolve() for path in (write_paths if write_paths is not None else (resolved_workdir,)))
 
-    env_map = dict(env if env is not None else os.environ)
-    cpu_limit = max_cpu_seconds
-    if cpu_limit is None:
-        raw_cpu = env_map.get(MAX_CPU_SEC_ENV_VAR) or os.environ.get(MAX_CPU_SEC_ENV_VAR)
-        if raw_cpu and raw_cpu.isdigit():
-            cpu_limit = int(raw_cpu)
-
-    file_limit = max_file_size_bytes
-    if file_limit is None:
-        raw_file = env_map.get(MAX_FILE_BYTES_ENV_VAR) or os.environ.get(MAX_FILE_BYTES_ENV_VAR)
-        if raw_file and raw_file.isdigit():
-            file_limit = int(raw_file)
-
-    def _apply_rlimits() -> None:
-        try:
-            import resource
-
-            if cpu_limit is not None and cpu_limit > 0:
-                resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
-            if file_limit is not None and file_limit > 0:
-                resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))
-        except Exception:
-            pass
+    limits = resolve_resource_limits(
+        env if env is not None else os.environ,
+        max_cpu_seconds=max_cpu_seconds,
+        max_file_size_bytes=max_file_size_bytes,
+    )
 
     return subprocess.run(
         (sandbox_exec, "-p", _seatbelt_profile(resolved_workdir, child_paths, roots, allow_network), str(executable_path), *argv[1:]),
@@ -152,7 +205,7 @@ def run_isolated(
         cwd=str(resolved_workdir),
         timeout=timeout,
         env=env,
-        preexec_fn=_apply_rlimits,
+        preexec_fn=lambda: apply_resource_limits(limits),
     )
 
 
@@ -271,28 +324,11 @@ def _run_bwrap_isolated(
     ])
 
     env_map = dict(env if env is not None else os.environ)
-    cpu_limit = max_cpu_seconds
-    if cpu_limit is None:
-        raw_cpu = env_map.get(MAX_CPU_SEC_ENV_VAR) or os.environ.get(MAX_CPU_SEC_ENV_VAR)
-        if raw_cpu and raw_cpu.isdigit():
-            cpu_limit = int(raw_cpu)
-
-    file_limit = max_file_size_bytes
-    if file_limit is None:
-        raw_file = env_map.get(MAX_FILE_BYTES_ENV_VAR) or os.environ.get(MAX_FILE_BYTES_ENV_VAR)
-        if raw_file and raw_file.isdigit():
-            file_limit = int(raw_file)
-
-    def _apply_rlimits() -> None:
-        try:
-            import resource
-
-            if cpu_limit is not None and cpu_limit > 0:
-                resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
-            if file_limit is not None and file_limit > 0:
-                resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))
-        except Exception:
-            pass
+    limits = resolve_resource_limits(
+        env_map,
+        max_cpu_seconds=max_cpu_seconds,
+        max_file_size_bytes=max_file_size_bytes,
+    )
 
     return subprocess.run(
         bwrap_cmd,
@@ -301,5 +337,5 @@ def _run_bwrap_isolated(
         cwd=str(resolved_workdir),
         timeout=timeout,
         env=env,
-        preexec_fn=_apply_rlimits,
+        preexec_fn=lambda: apply_resource_limits(limits),
     )

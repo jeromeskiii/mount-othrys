@@ -19,9 +19,9 @@ talos/src/talos/orchestrator.py, trials/, scripts/, setup.sh, Makefile, check-al
 Verification:
   build: PASS (engine, themis, heracles)
   typecheck: PASS (TypeScript strict; Python 58 files aggregate, 6 packages strict)
-  tests: PASS (132 engine, 15 Themis, 10 Heracles, 159 Python)
+  tests: PASS (133 engine, 15 Themis, 10 Heracles, 165 Python)
   boundary_trials: PASS (5 probes, 18 checks, 0 skipped)
-  declared_policy: PASS (.suit/policy.yaml matches the enforced boundary, 145 lines)
+  declared_policy: PASS (.suit/policy.yaml matches the enforced boundary, 169 lines)
   command_policy_parity: PASS (26 cases)
   routing_parity: PASS (7 entries, 23 golden examples)
   security_posture: PASS (Jarvis-05 posture and secrets checks clean)

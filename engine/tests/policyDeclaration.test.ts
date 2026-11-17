@@ -16,6 +16,15 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const gate = resolve(repoRoot, 'scripts', 'check-policy-declaration.sh')
 const declaration = resolve(repoRoot, '.suit', 'policy.yaml')
 
+function runGate(): { failed: boolean; output: string } {
+  try {
+    execFileSync('bash', [gate], { encoding: 'utf8', stdio: 'pipe' })
+    return { failed: false, output: '' }
+  } catch (error) {
+    return { failed: true, output: String((error as { stderr?: Buffer }).stderr ?? '') }
+  }
+}
+
 describe('declared policy', () => {
   it('matches the boundary the engine enforces', () => {
     const output = execFileSync('bash', [gate], { encoding: 'utf8', stdio: 'pipe' })
@@ -30,16 +39,28 @@ describe('declared policy', () => {
 
     writeFileSync(declaration, widened, 'utf8')
     try {
-      let failed = false
-      let output = ''
-      try {
-        execFileSync('bash', [gate], { encoding: 'utf8', stdio: 'pipe' })
-      } catch (error) {
-        failed = true
-        output = String((error as { stderr?: Buffer }).stderr ?? '')
-      }
+      const { failed, output } = runGate()
       expect(failed, 'the gate accepted a widened declaration').toBe(true)
       expect(output).toContain('allowed_executables')
+    } finally {
+      writeFileSync(declaration, original, 'utf8')
+    }
+  })
+
+  it('fails when the blocked-tool declaration drifts from the engine', () => {
+    const original = readFileSync(declaration, 'utf8')
+    // Themis blocks four tools in the engine; the declaration loses one.
+    const drifted = original.replace(
+      '  themis:\n    - delegate_task\n    - edit\n    - task\n    - write\n',
+      '  themis:\n    - delegate_task\n    - edit\n    - task\n',
+    )
+    expect(drifted).not.toBe(original)
+
+    writeFileSync(declaration, drifted, 'utf8')
+    try {
+      const { failed, output } = runGate()
+      expect(failed, 'the gate accepted a drifted blocked-tool declaration').toBe(true)
+      expect(output).toContain('titan_tool_blocked')
     } finally {
       writeFileSync(declaration, original, 'utf8')
     }
@@ -51,11 +72,7 @@ describe('declared policy', () => {
     writeFileSync(declaration, widened, 'utf8')
     let afterGate = ''
     try {
-      try {
-        execFileSync('bash', [gate], { encoding: 'utf8', stdio: 'pipe' })
-      } catch {
-        // The widened declaration is rejected; that is the point of the check.
-      }
+      runGate()
       // The gate must not rewrite the declaration it is checking.
       afterGate = readFileSync(declaration, 'utf8')
     } finally {

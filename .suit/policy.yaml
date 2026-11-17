@@ -143,3 +143,27 @@ titan_python_tools:
     - list_dir
     - read
     - write
+
+# The tools each Titan's worker may not call.
+#
+# This is the descriptive half of a Titan's capability statement: it names
+# what the Titan does not do, and it drives the prompts and the CLI display.
+# The enforced boundary is `titan_python_tools` above, and the gate checks
+# that the two never contradict each other: a tool named here that belongs to
+# the worker tool vocabulary must not also be granted there.
+titan_tool_blocked:
+  atlas:
+    - edit
+    - write
+  coeus:
+    - edit code
+    - write code
+  heracles: []
+  iapetus: []
+  kronos: []
+  talos: []
+  themis:
+    - delegate_task
+    - edit
+    - task
+    - write
