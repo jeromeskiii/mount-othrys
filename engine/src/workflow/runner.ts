@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { TitanRole, WorkflowPhase, WorkflowResult } from '../modes/types.js'
+import { TitanRole, VerificationCheck, WorkflowPhase, WorkflowResult } from '../modes/types.js'
 import { TitanAdapter, TitanInput } from '../adapters/types.js'
 import { Router } from '../router.js'
 import { EventBus } from '../engine/EventBus.js'
@@ -89,7 +89,7 @@ export class WorkflowRunner {
           status: 'failed',
           verification: {
             passed: false,
-            checks: [{ name: 'adapter', passed: false, detail: `No adapter for ${routeResult.mode}` }],
+            checks: [{ name: 'adapter', passed: false, status: 'failed', detail: `No adapter for ${routeResult.mode}` }],
           },
         }
         await this.finishJournal(runId, result, correlationId)
@@ -137,7 +137,7 @@ export class WorkflowRunner {
           metadata: { dryRun: true },
           passed: true,
           status: 'completed',
-          checks: [{ name: 'dry-run', passed: true, detail: 'Titan execution skipped by explicit request' }],
+          checks: [{ name: 'dry-run', passed: true, status: 'skipped', detail: 'Titan execution skipped by explicit request' }],
         }
       } else {
         const maxAttempts = Math.min(4, Math.max(1, Math.floor(options.maxAttempts ?? 1)))
@@ -155,6 +155,10 @@ export class WorkflowRunner {
           metadata: { ...result.metadata, attempts },
         }
       }
+      result = {
+        ...result,
+        checks: normalizeVerificationChecks(result.checks),
+      }
       if (options.signal?.aborted && !result.metadata.cancelled) {
         result = {
           ...result,
@@ -162,7 +166,7 @@ export class WorkflowRunner {
           metadata: { ...result.metadata, cancelled: true },
           passed: false,
           status: 'failed',
-          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run cancelled' }],
+          checks: [{ name: 'cancelled', passed: false, status: 'failed', detail: 'Titan run cancelled' }],
         }
       }
       this.eventBus?.emit('phase:complete', { phase, mode: routeResult.mode, output: result.output })
@@ -229,7 +233,13 @@ export class WorkflowRunner {
         operator: this.operator,
         correlationId,
       })
-    } catch {
+    } catch (error: unknown) {
+      const auditError = error instanceof Error ? error : new Error(String(error))
+      this.eventBus?.emit('audit:error', {
+        error: auditError,
+        action,
+        ...(runId ? { runId } : {}),
+      })
       // The trail is best-effort for the run path. `audit-verify` reports what
       // reached the file.
     }
@@ -268,6 +278,13 @@ export class WorkflowRunner {
     if (role === TitanRole.ORCHESTRATOR) return WorkflowPhase.ORCHESTRATE
     return WorkflowPhase.EXECUTE
   }
+}
+
+function normalizeVerificationChecks(checks: VerificationCheck[]): VerificationCheck[] {
+  return checks.map(check => ({
+    ...check,
+    status: check.status ?? (check.passed ? 'passed' : 'failed'),
+  }))
 }
 
 function isRetryable(result: Awaited<ReturnType<TitanAdapter['execute']>>): boolean {

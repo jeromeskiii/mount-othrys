@@ -11,4 +11,3 @@ export {
 export type { EngineContextEnvelope, TitanRuntimeSettings } from './engineContext.js'
 export { PythonTitanAdapter } from './python-adapter.js'
 export { ThemisAdapter } from './themis-adapter.js'
-export { HeraclesAdapter } from './heracles-adapter.js'

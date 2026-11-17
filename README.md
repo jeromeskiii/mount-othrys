@@ -281,6 +281,15 @@ scans do not mistake verifier temporary files for project files.
 two cross-language parity gates that CI runs. A boundary trial that cannot run on
 the current machine fails the gate instead of reporting a pass it did not earn.
 
+Verification checks expose one of four statuses: `passed`, `failed`, `blocked`, or
+`skipped`. A blocked check means required verification tooling was unavailable; it
+keeps `passed: false` and does not become a successful fallback. The workflow uses
+`skipped` only for an explicit providerless dry run, where no Titan execution occurs.
+The workflow accepts legacy checks without a status and normalizes them to `passed` or
+`failed` at its boundary. Audit persistence failures emit an `audit:error`
+diagnostic without replacing the workflow result, and default Python compilation
+covers every eligible `.py` file rather than a fixed sample.
+
 Remaining risks are:
 
 - Linux runtime sandboxing still depends on `bwrap`; without it, Linux supports

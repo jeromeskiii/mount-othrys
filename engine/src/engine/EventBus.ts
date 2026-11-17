@@ -11,6 +11,7 @@ export interface EngineEvents {
   'verification:start': { mode: string }
   'verification:complete': { mode: string; result: VerificationResult }
   'workflow:complete': { result: WorkflowResult }
+  'audit:error': { error: Error; action: string; runId?: string }
   'error': { error: Error; phase?: WorkflowPhase }
 }
 

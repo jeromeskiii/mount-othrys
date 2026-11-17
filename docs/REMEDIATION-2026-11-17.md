@@ -126,6 +126,26 @@ workflow state". It now names the draft and the command that continues it.
 
 ---
 
+## Verification remediation — status and evidence semantics
+
+The verification boundary now reports four statuses: `passed`, `failed`, `blocked`, and
+`skipped`. Legacy checks without a status remain valid and normalize to `passed` or `failed`.
+Unavailable executables and narrowly recognized missing-tool diagnostics are `blocked`, but
+blocked checks retain `passed: false`. Ordinary command failures, timeouts, policy refusals, and
+empty verification sets remain `failed`. Only an explicit providerless dry run produces a
+`skipped` check, and that check is successful only because no Titan execution was requested.
+
+Default Python compilation now discovers every eligible `.py` file under the target, excluding
+only the existing tool and build directories. It no longer stops after a fixed sample. Audit
+persistence failures remain non-fatal to the workflow and emit the dedicated `audit:error` event
+instead of using Node's reserved unhandled `error` event. The existing Python-backed Heracles
+path remains authoritative; the unused native adapter surface was removed.
+
+The Make build target now checks the same distribution entrypoints as `check-all.sh`. CI uses
+immutable action references, lockfile-aware npm installs, and explicit prerequisite failures.
+These changes improve deterministic evidence but do not add provider credentials or live-model
+coverage to the local gate.
+
 ## Follow-up — the named next action and the adjacent hardening
 
 ### F-1 — The blocked-tool list is now declared and checked
@@ -280,5 +300,5 @@ gate is no longer a no-op in any environment.
 - The Linux bubblewrap path is covered by the trial runner's availability check and by the CI
   install step, but it has not been executed on a Linux machine in this pass.
 - `atlas design` still writes a canned plan with one hardcoded task rather than designing.
-- `HeraclesAdapter`, `HumanizerProvider` (the prose rewriter), `FilePlanStore` and
-  `engine/src/validation/` remain unconnected to a command path.
+- `HumanizerProvider` (the prose rewriter), `FilePlanStore` and `engine/src/validation/`
+  remain unconnected to a command path.

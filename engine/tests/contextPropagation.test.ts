@@ -11,7 +11,6 @@ import {
   spawnPythonTitan,
 } from '../src/adapters'
 import { ThemisAdapter } from '../src/adapters/themis-adapter'
-import { HeraclesAdapter } from '../src/adapters/heracles-adapter'
 import { TITAN_REGISTRY } from '../src/modes/registry'
 import type { TitanConfig } from '../src/modes/types'
 import type { TitanInput } from '../src/adapters/types'
@@ -136,17 +135,6 @@ describe('engine context propagation (MF-1)', () => {
     await adapter.execute({ prompt: 'review this design' })
 
     expect(requests[0]?.maxTokens).toBe(16_000)
-  })
-
-  it('native adapters keep their own prompt when no directive is routed', async () => {
-    const { provider, requests } = recordingProvider()
-    const adapter = new HeraclesAdapter({ apiKey: 'unused', provider })
-
-    await adapter.execute({ prompt: 'finish this now' })
-
-    const system = systemMessageOf(requests)
-    expect(system).toContain('<ultrawork-mode>')
-    expect(system).not.toContain(DIRECTIVE_SEPARATOR)
   })
 
   it('delivers the envelope to a real child process', async () => {

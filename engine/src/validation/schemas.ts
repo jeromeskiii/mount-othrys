@@ -39,9 +39,12 @@ export const RouteResultSchema = z.object({
   config: TitanConfigSchema,
 })
 
+export const VerificationStatusSchema = z.enum(['passed', 'failed', 'blocked', 'skipped'])
+
 export const VerificationCheckSchema = z.object({
   name: z.string(),
   passed: z.boolean(),
+  status: VerificationStatusSchema.optional(),
   detail: z.string(),
 })
 

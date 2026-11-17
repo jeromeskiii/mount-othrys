@@ -8,6 +8,7 @@ import { EventBus } from '../src/engine/EventBus'
 import { TitanMode, WorkflowPhase } from '../src/modes/types'
 import type { TitanAdapter, TitanInput, TitanOutput } from '../src/adapters/types'
 import { FileRunJournal } from '../src/storage/RunJournal'
+import type { AuditTrail } from '../src/storage/AuditTrail'
 
 class FakeAdapter implements TitanAdapter {
   name = 'Fake Talos'
@@ -123,6 +124,9 @@ describe('ModeEngine', () => {
     expect(result.status).toBe('completed')
     expect(result.metadata.dryRun).toBe(true)
     expect(result.verification).toMatchObject({ passed: true })
+    expect(result.verification.checks).toEqual([
+      expect.objectContaining({ name: 'dry-run', status: 'skipped', passed: true }),
+    ])
     expect(result.output).toContain('dry-run')
   })
 
@@ -247,6 +251,30 @@ describe('ModeEngine', () => {
     expect(result.verification.checks[0]?.name).toBe('custom-1')
   })
 
+  it('marks a missing nested verification tool as blocked without passing it', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-blocked-verify-'))
+    try {
+      await writeFile(join(workdir, 'Makefile'), 'check:\n\t@echo "bazel not found in PATH (tried bazel, bazelisk)" >&2\n\t@exit 1\n')
+      const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+      const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+      const result = await engine.run('hello', {
+        workdir,
+        verifyCommands: ['make check'],
+        verifyHost: true,
+      })
+
+      expect(result.verification.passed).toBe(false)
+      expect(result.status).toBe('failed')
+      expect(result.verification.checks).toEqual([
+        expect.objectContaining({ status: 'blocked', passed: false }),
+      ])
+      expect(result.verification.checks[0]?.detail).toContain('unavailable')
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
+
   it('records the workflow lifecycle when a journal is supplied', async () => {
     const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-run-journal-'))
     const journal = new FileRunJournal(workdir)
@@ -311,5 +339,30 @@ describe('ModeEngine', () => {
     expect(calls).toBe(2)
     expect(result.output).toBe('recovered')
     expect(result.metadata.attempts).toBe(2)
+  })
+
+  it('emits audit:error while preserving the workflow result when audit persistence fails', async () => {
+    const auditTrail = {
+      append: async () => {
+        throw new Error('disk full')
+      },
+    } as unknown as AuditTrail
+    const eventBus = new EventBus()
+    const auditErrors: Array<{ action: string; error: Error }> = []
+    eventBus.on('audit:error', payload => auditErrors.push(payload))
+    const engine = new ModeEngine({
+      adapters: new Map([[TitanMode.TALOS, new FakeAdapter()]]),
+      rootDir: process.cwd(),
+      eventBus,
+      auditTrail,
+    })
+
+    const result = await engine.run('hello')
+
+    expect(result.status).toBe('completed')
+    expect(result.output).toContain('executed: hello')
+    expect(auditErrors.length).toBeGreaterThan(0)
+    expect(auditErrors[0]).toMatchObject({ action: 'run.started', error: expect.any(Error) })
+    expect(auditErrors[0]?.error.message).toContain('disk full')
   })
 })

@@ -13,6 +13,8 @@ build:
 	cd engine && npm run build
 	cd themis && npm run build
 	cd heracles && npm run build
+	cd heracles && node --input-type=module -e "await import('./dist/index.js')"
+	[ -f engine/dist/cli.js ] || { echo "✗ engine/dist/cli.js missing after build"; exit 1; }
 
 typecheck-ts:
 	cd engine && npx tsc --noEmit

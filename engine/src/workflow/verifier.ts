@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { VerificationCheck, VerificationResult } from '../modes/types.js'
+import { VerificationCheck, VerificationResult, VerificationStatus } from '../modes/types.js'
 import { parseGuardedCommand } from './tool-guard.js'
 
 const execFileAsync = promisify(execFile)
@@ -26,6 +26,28 @@ interface VerificationCommand {
   timeout?: number
 }
 
+function makeCheck(name: string, status: VerificationStatus, detail: string): VerificationCheck {
+  return { name, status, passed: status === 'passed' || status === 'skipped', detail }
+}
+
+export function classifyVerificationFailure(
+  argv: string[],
+  error: { code?: string | number; stderr?: string; stdout?: string },
+): VerificationStatus {
+  if (error.code === 'ENOENT') return 'blocked'
+
+  const detail = [error.stderr ?? '', error.stdout ?? ''].join('\n')
+  if (/\bcommand not found\b/i.test(detail)
+    || /\bnot found in PATH\b/i.test(detail)
+    || /\b(?:bazel|bazelisk) not found\b/i.test(detail)
+    || /\btried bazel, bazelisk\b/i.test(detail)) {
+    return 'blocked'
+  }
+
+  void argv
+  return 'failed'
+}
+
 export async function runVerifications(options: VerifyOptions): Promise<VerificationResult> {
   const checks: VerificationCheck[] = []
   const commands = options.commands
@@ -37,11 +59,7 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
 
   for (const command of commands) {
     if (!command.argv) {
-      checks.push({
-        name: command.name,
-        passed: false,
-        detail: command.reason ?? 'Refused: command is not permitted',
-      })
+      checks.push(makeCheck(command.name, 'failed', command.reason ?? 'Refused: command is not permitted'))
       continue
     }
 
@@ -53,11 +71,15 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
         options.rootDir,
         options.sandbox !== false,
       )
-      checks.push({ name: command.name, passed: true, detail: (stdout || stderr || '').trim().slice(0, 500) })
+      checks.push(makeCheck(command.name, 'passed', (stdout || stderr || '').trim().slice(0, 500)))
     } catch (err: unknown) {
-      const error = err as { stdout?: string; stderr?: string; code?: number }
-      const detail = (error.stderr || error.stdout || `exit code ${error.code ?? 1}`).trim().slice(0, 500)
-      checks.push({ name: command.name, passed: false, detail })
+      const error = err as { stdout?: string; stderr?: string; code?: string | number }
+      const status = classifyVerificationFailure(command.argv, error)
+      const rawDetail = (error.stderr || error.stdout || `exit code ${error.code ?? 1}`).trim().slice(0, 500)
+      const detail = status === 'blocked'
+        ? `Blocked: required verification tooling is unavailable for ${command.argv[0]}. Install/configure the missing executable and rerun the canonical target check. ${rawDetail}`
+        : rawDetail
+      checks.push(makeCheck(command.name, status, detail))
     }
   }
 
@@ -65,26 +87,26 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
   for (const fileCheck of fileChecks) {
     try {
       await access(fileCheck.path)
-      checks.push({
-        name: fileCheck.name,
-        passed: fileCheck.shouldExist,
-        detail: fileCheck.shouldExist ? 'File exists' : 'File exists (expected absent)',
-      })
+      checks.push(makeCheck(
+        fileCheck.name,
+        fileCheck.shouldExist ? 'passed' : 'failed',
+        fileCheck.shouldExist ? 'File exists' : 'File exists (expected absent)',
+      ))
     } catch {
-      checks.push({
-        name: fileCheck.name,
-        passed: !fileCheck.shouldExist,
-        detail: fileCheck.shouldExist ? 'File missing' : 'File absent (as expected)',
-      })
+      checks.push(makeCheck(
+        fileCheck.name,
+        fileCheck.shouldExist ? 'failed' : 'passed',
+        fileCheck.shouldExist ? 'File missing' : 'File absent (as expected)',
+      ))
     }
   }
 
   if (checks.length === 0) {
-    checks.push({
-      name: 'verification',
-      passed: false,
-      detail: 'No verification checks found; refusing to claim success without evidence',
-    })
+    checks.push(makeCheck(
+      'verification',
+      'failed',
+      'No verification checks found; refusing to claim success without evidence',
+    ))
   }
 
   return { passed: checks.every(check => check.passed), checks }
@@ -181,7 +203,8 @@ async function defaultCommands(workdir: string): Promise<VerificationCommand[]> 
 }
 
 async function pythonFiles(workdir: string, current = workdir): Promise<string[]> {
-  const entries = await readdir(current, { withFileTypes: true })
+  const entries = (await readdir(current, { withFileTypes: true }))
+    .sort((a, b) => a.name.localeCompare(b.name))
   const files: string[] = []
   for (const entry of entries) {
     if (entry.name === '.git' || entry.name === '.venv' || entry.name === 'node_modules' || entry.name === 'dist') continue
@@ -191,7 +214,6 @@ async function pythonFiles(workdir: string, current = workdir): Promise<string[]
     } else if (entry.isFile() && entry.name.endsWith('.py')) {
       files.push(relative(workdir, path))
     }
-    if (files.length >= 20) return files.slice(0, 20)
   }
   return files
 }

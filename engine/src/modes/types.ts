@@ -121,9 +121,12 @@ export interface RouteResult {
   config: TitanConfig
 }
 
+export type VerificationStatus = 'passed' | 'failed' | 'blocked' | 'skipped'
+
 export interface VerificationCheck {
   name: string
   passed: boolean
+  status?: VerificationStatus
   detail: string
 }
 

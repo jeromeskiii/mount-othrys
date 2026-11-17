@@ -236,6 +236,10 @@ check, so it cannot pollute the target repository's Git file list.
 8. **Abrupt verifier termination can leave an external temporary directory behind.** Normal completion,
     failure, and timeout paths remove the directory; operating-system temporary-file cleanup remains the
     fallback after a process kill.
+9. **Verification evidence now distinguishes unavailable tooling from target failure.** Checks report
+    `passed`, `failed`, `blocked`, or `skipped`; `blocked` remains unsuccessful, while `skipped` is
+    limited to an explicit providerless dry run. Audit write failures emit `audit:error` without
+    replacing the workflow result, and default Python compilation covers every eligible source file.
 
 The current local validation also runs the command-policy parity gate (26 cases) in
 `check-all.sh`, in `make check` and in CI. The routing parity gate is likewise run by all three.
