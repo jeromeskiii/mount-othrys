@@ -271,15 +271,23 @@ scans do not mistake verifier temporary files for project files.
 two cross-language parity gates that CI runs. A boundary trial that cannot run on
 the current machine fails the gate instead of reporting a pass it did not earn.
 
-Remaining risks include host-level sandbox hardening where bwrap is not installed
-on Linux, live model provider key availability for end-to-end reasoning, compiler
-build-script execution boundaries inside complex polyglot workspaces, and the fact
-that the Stop-Slop gate reads the engine's and the packages' prose through an
-extractor rather than the source itself. The package READMEs and the `.toml`
-metadata stay outside the gate. The rulebook itself lives in another project: a
-pinned copy sits under `vendor/stop-slop`, so the gate runs everywhere, but a
-newer upstream rulebook reaches this repository only after somebody refreshes
-that copy.
+Remaining risks are:
+
+- Linux runtime sandboxing still depends on `bwrap`; without it, Linux supports
+  static checks but not equivalent worker isolation. Host-level read permissions
+  also remain a hardening item.
+- End-to-end provider-backed runs depend on configured provider credentials or a
+  local `llama-server`; the local gate does not exercise live model reasoning.
+- Target verification runs caller-supplied project build, test, and lint commands
+  inside a sandbox, but compiler and build-script behavior in complex polyglot
+  workspaces remains an integration boundary.
+- Python virtualenvs contain absolute interpreter paths. Moving a checkout with
+  existing `.venv` directories can leave stale launchers; recreate those
+  environments before running `setup.sh`.
+- The Stop-Slop gate reads extracted engine and package prose rather than every
+  source file. Package READMEs and `.toml` metadata remain outside the gate. The
+  repository pins its rulebook under `vendor/stop-slop`, so upstream refreshes
+  require an explicit vendor update.
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
 tools, while native provider requests honor the persisted engine token budget. Worker subprocesses
@@ -309,11 +317,13 @@ Full Mount Othrys gate: **PASS** (12/12 steps, exit 0).
 - Python tests: **PASS** (175).
 - Cross-language command-policy parity: **PASS** (26 cases).
 - Cross-language routing parity: **PASS** (7 entries, 23 golden examples).
-- Declared policy against the enforced boundary: **PASS** (145 lines).
+- Declared policy against the enforced boundary: **PASS** (169 lines).
 - Security posture (Jarvis-05): **PASS** (no HIGH secret findings).
 - Stop-Slop prompt and prose gate: **PASS** (10 target files plus the engine's and the
   packages' prose, 0 violations). Runs in CI as well, against the pinned linter.
 - Boundary trials: **PASS** (5 probes, 18 checks, 0 skipped).
+- Atlas target verification against a local BenchCAD checkout: **PASS** (source
+  compilation, offline pytest, and Ruff; no source files changed).
 
 Runtime, against a live provider and a live sandbox:
 
