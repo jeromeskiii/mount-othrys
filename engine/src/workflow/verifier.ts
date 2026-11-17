@@ -1,13 +1,16 @@
 import { execFile } from 'node:child_process'
-import { access, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { access, lstat, mkdtemp, open, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
   VerificationCheck,
   VerificationCommandProvenance,
   VerificationGitRevision,
+  VerificationLockfileProvenance,
   VerificationResult,
   VerificationStatus,
   VerificationToolchainProvenance,
@@ -17,6 +20,11 @@ import { parseGuardedCommand } from './tool-guard.js'
 
 const execFileAsync = promisify(execFile)
 const DEFAULT_TIMEOUT_MS = 120_000
+const LOCKFILE_NAMES = [
+  'bun.lock', 'bun.lockb', 'Cargo.lock', 'composer.lock', 'Gemfile.lock', 'go.sum',
+  'mix.lock', 'npm-shrinkwrap.json', 'package-lock.json', 'Pipfile.lock', 'pnpm-lock.yaml',
+  'poetry.lock', 'pubspec.lock', 'uv.lock', 'yarn.lock', 'flake.lock',
+] as const
 const TOOL_VERSION_PROBES: Record<string, string[][]> = {
   cargo: [['cargo', '--version'], ['rustc', '--version']],
   git: [['git', '--version']],
@@ -87,9 +95,10 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
     })
     : await defaultCommands(options.workdir)
   const workdir = await realpath(options.workdir).catch(() => resolve(options.workdir))
-  const [gitRevision, workingTree] = await Promise.all([
+  const [gitRevision, workingTree, lockfiles] = await Promise.all([
     captureGitRevision(workdir),
     captureWorkingTree(workdir),
+    captureLockfiles(workdir),
   ])
   const capturedAt = new Date().toISOString()
 
@@ -156,7 +165,15 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
   return {
     passed: checks.every(check => check.passed),
     checks,
-    provenance: { workdir, gitRevision, workingTree, capturedAt, commands: commandProvenance, toolchain },
+    provenance: {
+      workdir,
+      gitRevision,
+      workingTree,
+      capturedAt,
+      commands: commandProvenance,
+      toolchain,
+      lockfiles,
+    },
   }
 }
 
@@ -187,6 +204,46 @@ async function captureWorkingTree(workdir: string): Promise<VerificationWorkingT
     const detail = error instanceof Error ? error.message : String(error)
     return { status: 'unavailable', reason: detail.slice(0, 300) }
   }
+}
+
+async function captureLockfiles(workdir: string): Promise<VerificationLockfileProvenance[]> {
+  return Promise.all(LOCKFILE_NAMES.map(async name => {
+    const path = join(workdir, name)
+    try {
+      const metadata = await lstat(path)
+      if (!metadata.isFile() && !metadata.isSymbolicLink()) {
+        return { name, status: 'unavailable' as const, reason: 'not a regular file' }
+      }
+
+      const canonicalPath = await realpath(path)
+      const relativePath = relative(workdir, canonicalPath)
+      if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
+        return { name, status: 'unavailable' as const, reason: 'resolved path escapes workdir' }
+      }
+
+      const file = await open(canonicalPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      try {
+        const fileMetadata = await file.stat()
+        if (!fileMetadata.isFile()) {
+          return { name, status: 'unavailable' as const, reason: 'not a regular file' }
+        }
+        const hash = createHash('sha256')
+        let sizeBytes = 0
+        for await (const chunk of file.createReadStream({ autoClose: false })) {
+          hash.update(chunk)
+          sizeBytes += chunk.length
+        }
+        return { name, status: 'captured' as const, sha256: hash.digest('hex'), sizeBytes }
+      } finally {
+        await file.close()
+      }
+    } catch (error: unknown) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') return { name, status: 'absent' as const }
+      const detail = error instanceof Error ? error.message : String(error)
+      return { name, status: 'unavailable' as const, reason: detail.slice(0, 300) }
+    }
+  }))
 }
 
 async function captureToolchainVersions(

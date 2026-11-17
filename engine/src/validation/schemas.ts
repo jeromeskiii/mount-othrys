@@ -72,6 +72,16 @@ export const VerificationProvenanceSchema = z.object({
       z.object({ status: z.literal('unavailable'), reason: z.string() }),
     ]),
   })).optional(),
+  lockfiles: z.array(z.discriminatedUnion('status', [
+    z.object({
+      name: z.string(),
+      status: z.literal('captured'),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      sizeBytes: z.number().int().nonnegative(),
+    }),
+    z.object({ name: z.string(), status: z.literal('absent') }),
+    z.object({ name: z.string(), status: z.literal('unavailable'), reason: z.string() }),
+  ])).optional(),
 })
 
 export const VerificationResultSchema = z.object({

@@ -147,6 +147,11 @@ export interface VerificationToolchainProvenance {
   result: VerificationToolVersion
 }
 
+export type VerificationLockfileProvenance =
+  | { name: string; status: 'captured'; sha256: string; sizeBytes: number }
+  | { name: string; status: 'absent' }
+  | { name: string; status: 'unavailable'; reason: string }
+
 export interface VerificationCommandProvenance {
   name: string
   requested: string | null
@@ -161,6 +166,7 @@ export interface VerificationProvenance {
   capturedAt: string
   commands: VerificationCommandProvenance[]
   toolchain?: VerificationToolchainProvenance[]
+  lockfiles?: VerificationLockfileProvenance[]
 }
 
 export interface VerificationResult {

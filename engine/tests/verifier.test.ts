@@ -1,5 +1,6 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -93,7 +94,10 @@ describe('verification provenance', () => {
       execFileSync('git', ['-C', workdir, 'config', 'user.email', 'test@example.invalid'])
       execFileSync('git', ['-C', workdir, 'config', 'user.name', 'Verifier Test'])
       await writeFile(join(workdir, 'tracked.txt'), 'record\n')
+      const lockfileContents = '{"lockfileVersion":3}\n'
+      await writeFile(join(workdir, 'package-lock.json'), lockfileContents)
       execFileSync('git', ['-C', workdir, 'add', 'tracked.txt'])
+      execFileSync('git', ['-C', workdir, 'add', 'package-lock.json'])
       execFileSync('git', ['-C', workdir, 'commit', '-q', '-m', 'fixture'])
       const revision = execFileSync('git', ['-C', workdir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
       const canonicalWorkdir = await realpath(workdir)
@@ -111,17 +115,33 @@ describe('verification provenance', () => {
         workingTree: { status: 'clean' },
         commands: [{ name: 'test', requested, effective: ['python3', '--version'] }],
         toolchain: [{ tool: 'python3', result: { status: 'available' } }],
+        lockfiles: expect.arrayContaining([
+          {
+            name: 'package-lock.json',
+            status: 'captured',
+            sha256: createHash('sha256').update(lockfileContents).digest('hex'),
+            sizeBytes: Buffer.byteLength(lockfileContents),
+          },
+          { name: 'yarn.lock', status: 'absent' },
+        ]),
       })
       expect(Number.isNaN(Date.parse(cleanResult.provenance?.capturedAt ?? ''))).toBe(false)
       expect(validateVerificationResult(cleanResult).provenance?.workingTree?.status).toBe('clean')
 
-      await writeFile(join(workdir, 'tracked.txt'), 'modified\n')
+      const modifiedLockfile = '{"lockfileVersion":3,"dirty":true}\n'
+      await writeFile(join(workdir, 'package-lock.json'), modifiedLockfile)
       const dirtyResult = await runVerifications({
         workdir: canonicalWorkdir,
         sandbox: false,
         commands: [{ name: 'test', command: requested }],
       })
       expect(dirtyResult.provenance?.workingTree).toEqual({ status: 'dirty' })
+      expect(dirtyResult.provenance?.lockfiles).toContainEqual({
+        name: 'package-lock.json',
+        status: 'captured',
+        sha256: createHash('sha256').update(modifiedLockfile).digest('hex'),
+        sizeBytes: Buffer.byteLength(modifiedLockfile),
+      })
     } finally {
       await rm(workdir, { recursive: true, force: true })
     }
@@ -148,6 +168,25 @@ describe('verification provenance', () => {
       expect(result.provenance?.toolchain).toEqual([])
     } finally {
       await rm(workdir, { recursive: true, force: true })
+    }
+  })
+
+  it('does not hash a lockfile symlink that resolves outside the workdir', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-lockfile-symlink-'))
+    const outside = join(tmpdir(), `mount-othrys-outside-lock-${Date.now()}.json`)
+    try {
+      await writeFile(outside, '{"private":"contents"}\n')
+      await symlink(outside, join(workdir, 'package-lock.json'))
+      const result = await runVerifications({ workdir, sandbox: false, commands: [] })
+
+      expect(result.provenance?.lockfiles).toContainEqual({
+        name: 'package-lock.json',
+        status: 'unavailable',
+        reason: 'resolved path escapes workdir',
+      })
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+      await rm(outside, { force: true })
     }
   })
 })

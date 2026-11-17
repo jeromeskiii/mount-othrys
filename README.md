@@ -332,9 +332,10 @@ Remaining risks are:
 - Target runs write durable evidence to `<workdir>/.sisyphus/`. Treat these run
   journals and audit records as expected harness files when reviewing target changes.
 - Verification records capture the canonical workdir, Git HEAD when available, capture time,
-  worktree state, recognized tool versions, and requested/effective verification commands.
-  They omit changed paths and dirty-file contents; version metadata covers known top-level tools,
-  not every nested dependency. Treat the records as local evidence rather than reproducible proof.
+  worktree state, hashes for recognized root-level lockfiles, tool versions, and requested/effective
+  verification commands. They omit changed paths and file contents; lockfile hashes do not cover
+  nested workspace lockfiles, and version metadata does not cover every nested dependency. Treat
+  the records as local evidence rather than reproducible proof.
 - The local hash-chained audit trail detects ordinary edits and truncation, but has no
   independent external checkpoint against a full rewrite and recomputation of the chain.
 - The Stop-Slop gate reads extracted engine and package prose rather than every
