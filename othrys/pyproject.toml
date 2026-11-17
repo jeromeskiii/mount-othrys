@@ -19,3 +19,13 @@ dev = ["pytest", "mypy==1.20.2"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/othrys"]
+
+# The shared library holds the sandbox, the command policy and the tool
+# dispatcher, so it is held to the same standard as the Titans.
+[tool.mypy]
+strict = true
+python_version = "3.10"
+
+[[tool.mypy.overrides]]
+module = ["yaml", "yaml.*"]
+ignore_missing_imports = true

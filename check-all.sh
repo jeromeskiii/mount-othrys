@@ -9,7 +9,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
 PYTHONPATH_TITANS="othrys/src:atlas/src:coeus/src:iapetus/src:talos/src:kronos/src"
-PY_TITANS="atlas coeus iapetus talos kronos"
+# The shared library is checked under the same strict settings as the Titans:
+# it holds the sandbox, the command policy and the tool dispatcher.
+PY_TITANS="othrys atlas coeus iapetus talos kronos"
 if [ -x "$ROOT_DIR/iapetus/.venv/bin/python" ]; then
     PYTHON_BIN="$ROOT_DIR/iapetus/.venv/bin/python"
 else

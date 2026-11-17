@@ -1,7 +1,7 @@
-.PHONY: all test typecheck typecheck-ts typecheck-py typecheck-py-strict build check check-policy check-posture check-slop trials clean setup
+.PHONY: all test typecheck typecheck-ts typecheck-py typecheck-py-strict build check check-policy check-posture check-slop check-routing-parity check-command-policy-parity trials clean setup
 
 PYTHONPATH := othrys/src:atlas/src:coeus/src:iapetus/src:talos/src:kronos/src
-PY_TITANS := atlas coeus iapetus talos kronos
+PY_TITANS := othrys atlas coeus iapetus talos kronos
 PYTHON_BIN := $(if $(wildcard iapetus/.venv/bin/python),"$(abspath iapetus/.venv/bin/python)",python3)
 
 all: check
@@ -47,6 +47,14 @@ test: test-ts test-py
 check-policy:
 	bash scripts/check-policy-declaration.sh
 
+# The cross-language parity gates run in CI and in check-all.sh, so the local
+# gate has to run them too; otherwise `make check` is weaker than CI.
+check-routing-parity:
+	sh scripts/check-routing-parity.sh
+
+check-command-policy-parity:
+	bash scripts/check-command-policy-parity.sh
+
 check-posture:
 	bash scripts/check-security-posture.sh
 
@@ -58,7 +66,7 @@ trials:
 
 # Builds are part of the gate: CI ran them, the local target did not, so a
 # build break (or a dist/ that no longer matches src/) went unnoticed locally.
-check: build typecheck test check-policy check-posture check-slop trials
+check: build typecheck test check-command-policy-parity check-routing-parity check-policy check-posture check-slop trials
 
 clean:
 	cd engine && npm run clean || true

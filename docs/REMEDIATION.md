@@ -237,9 +237,10 @@ check, so it cannot pollute the target repository's Git file list.
     failure, and timeout paths remove the directory; operating-system temporary-file cleanup remains the
     fallback after a process kill.
 
-The current local validation also runs the command-policy parity gate (20 cases) in both
-`check-all.sh` and CI. Atlas now returns `FAIL` for failed checks and `INCONCLUSIVE` when no
-verification evidence exists; this behavior is covered by regression tests.
+The current local validation also runs the command-policy parity gate (26 cases) in
+`check-all.sh`, in `make check` and in CI. The routing parity gate is likewise run by all three.
+Atlas now returns `FAIL` for failed checks and `INCONCLUSIVE` when no verification evidence
+exists; this behavior is covered by regression tests.
 
 ---
 

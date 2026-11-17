@@ -209,6 +209,8 @@ def cmd_ask(args: argparse.Namespace) -> None:
                     "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS", "TALOS_SESSION", "TALOS_STATE_DIR",
                 }),
                 timeout=600,
+                # The delegated Titan has to reach the model provider.
+                allow_network=True,
             )
         except SandboxUnavailableError as error:
             print(str(error), file=sys.stderr)

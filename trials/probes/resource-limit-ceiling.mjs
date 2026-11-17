@@ -8,11 +8,13 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sandboxAvailability } from '../sandbox-availability.mjs'
 
 export async function run() {
   const checks = []
-  if (process.platform !== 'darwin') {
-    return { name: 'resource-limit-ceiling', status: 'skipped', reason: 'macOS Seatbelt only', checks: [] }
+  const sandbox = sandboxAvailability()
+  if (!sandbox.available) {
+    return { name: 'resource-limit-ceiling', status: 'skipped', reason: sandbox.reason, checks: [] }
   }
 
   const workdir = mkdtempSync(join(tmpdir(), 'othrys-trial-rlimit-'))

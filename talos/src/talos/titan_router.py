@@ -116,6 +116,8 @@ def forward_to_titan(result: RouteResult, args: list[str], *, workdir: Path | No
                 "TALOS_STATE_DIR",
             }),
             timeout=600,
+            # The delegated Titan has to reach the model provider.
+            allow_network=True,
         )
         return proc.returncode
     except SandboxUnavailableError:
@@ -133,6 +135,8 @@ def forward_to_titan_binary(result: RouteResult, args: list[str], binary_path: s
                 "TALOS_STATE_DIR",
             }),
             timeout=600,
+            # The delegated Titan has to reach the model provider.
+            allow_network=True,
         )
         return proc.returncode
     except SandboxUnavailableError:

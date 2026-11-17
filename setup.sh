@@ -32,7 +32,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-ROOT_DIR=$(pwd)
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 setup_node() {
     local dir=$1
@@ -99,6 +99,34 @@ setup_python() {
     cd "$ROOT_DIR"
 }
 
+# An editable install records an absolute path, so a checkout that is moved or
+# renamed leaves the workers unable to import their siblings. This check fails
+# loudly at install time instead of letting the failure surface later as a
+# ModuleNotFoundError in the middle of a run.
+verify_python_install() {
+    local dir="$1"
+    local python_bin="$ROOT_DIR/$dir/.venv/bin/python"
+    if [ ! -x "$python_bin" ]; then
+        echo -e "${RED}Error: no interpreter at $python_bin${NC}" >&2
+        return 1
+    fi
+    local imports=(othrys "$dir")
+    case "$dir" in
+        iapetus) imports+=(atlas) ;;
+        talos)   imports+=(atlas iapetus) ;;
+        kronos)  imports+=(atlas coeus iapetus talos) ;;
+    esac
+    if ! ( cd "$ROOT_DIR/$dir" && "$python_bin" -c "
+import importlib, sys
+for name in sys.argv[1:]:
+    importlib.import_module(name)
+" "${imports[@]}" ); then
+        echo -e "${RED}Error: $dir cannot import ${imports[*]}${NC}" >&2
+        echo -e "${RED}  Re-run setup.sh from the repository root, or reinstall with pip install -e${NC}" >&2
+        return 1
+    fi
+}
+
 # Setup shared library first
 if [ -d "othrys" ]; then
     echo -e "${GREEN}Installing shared library othrys...${NC}"
@@ -123,6 +151,7 @@ for dir in atlas coeus iapetus talos kronos themis heracles; do
         fi
         if [ -f "$dir/pyproject.toml" ] || [ -f "$dir/requirements.txt" ]; then
             setup_python "$dir"
+            verify_python_install "$dir"
         fi
     fi
 done

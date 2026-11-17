@@ -20,8 +20,10 @@ or build-script entries.
 | **G-2** | Medium | The local gate was weaker than CI while claiming "Production Ready" | **Fixed** |
 | **G-3** | Medium | The built engine required the monorepo layout to import at all (introduced by MF-2) | **Fixed** |
 
-**Result:** all five `python-titans` jobs now pass their typecheck step, local and CI checks are the
-same commands, and the built engine loads from outside the repository.
+**Result:** all five `python-titans` jobs now pass their typecheck step, the local gate and CI run
+the same checks, and the built engine loads from outside the repository. The local gate
+(`make check` and `./check-all.sh`) now includes the two cross-language parity gates that CI
+runs, so the two are no longer equivalent in the wrong direction.
 
 ---
 
@@ -159,7 +161,7 @@ Environment: macOS 27.0.1 (arm64), Python 3.14.4, Node v24.14.1, npm 11.11.0, my
 | Validation | Command | Result |
 |---|---|---|
 | Project gate | `make check` | **PASS** (exit 0) — now includes per-package strict mypy |
-| Documented gate | `./check-all.sh` | **PASS** (exit 0) — 5 steps, CI-equivalent |
+| Documented gate | `./check-all.sh` | **PASS** (exit 0) — 12 steps |
 | TypeScript typecheck | `tsc --noEmit` — engine, themis, heracles | **PASS** |
 | Python typecheck (aggregate) | `mypy othrys/src atlas/src coeus/src iapetus/src talos/src kronos/src` | **PASS** — 54 files |
 | Python typecheck (per-package, as CI runs it) | `cd <titan> && mypy src` | **PASS** — atlas 11, coeus 7, iapetus 8, talos 11, kronos 9 |

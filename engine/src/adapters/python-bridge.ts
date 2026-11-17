@@ -15,6 +15,9 @@ export interface PythonBridgeOptions {
   env?: Record<string, string>
 }
 
+/** The Python Titans that can import each other, in dependency order. */
+export const SIBLING_TITAN_DIRS = ['atlas', 'coeus', 'iapetus', 'talos', 'kronos'] as const
+
 function resolveVenvPath(titan: TitanConfig, rootDir: string, venvs: Record<string, string>): string {
   if (titan.pythonBinary) {
     return titan.pythonBinary
@@ -84,19 +87,41 @@ export function buildTitanInvocation(
   const provider = runtimeSettings.provider
   if (provider) {
     env.OTHRYS_PROVIDER = provider
-    const providerKey = provider === 'openai'
-      ? (apiKeys['openai'] ?? apiKeys['OPENAI_API_KEY'] ?? apiKeys['default'] ?? process.env.OPENAI_API_KEY)
-      : (apiKeys['anthropic'] ?? apiKeys['ANTHROPIC_API_KEY'] ?? apiKeys['default'] ?? process.env.ANTHROPIC_API_KEY)
-    if (providerKey) {
-      env[provider === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'] = providerKey
+    // A local llama-server needs no credential. Only the hosted providers do,
+    // and each looks for its own variable.
+    if (provider === 'anthropic') {
+      const providerKey = apiKeys['anthropic'] ?? apiKeys['ANTHROPIC_API_KEY'] ?? apiKeys['default'] ?? process.env.ANTHROPIC_API_KEY
+      if (providerKey) {
+        env.ANTHROPIC_API_KEY = providerKey
+      }
+    } else if (provider === 'openai') {
+      const providerKey = apiKeys['openai'] ?? apiKeys['OPENAI_API_KEY'] ?? apiKeys['default'] ?? process.env.OPENAI_API_KEY
+      if (providerKey) {
+        env.OPENAI_API_KEY = providerKey
+      }
+    }
+    // Only the selected provider's credential travels to the worker. The
+    // environment is inherited wholesale, so without this a hosted provider's
+    // key would also reach a local llama-server that has no use for it.
+    for (const name of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) {
+      if ((name === 'OPENAI_API_KEY' && provider !== 'openai') || (name === 'ANTHROPIC_API_KEY' && provider !== 'anthropic')) {
+        delete env[name]
+      }
     }
   }
 
   const titanDir = titan.pythonModule ?? titan.name.toLowerCase()
   const titanSrc = `${rootDir}/${titanDir}/src`
   const othrysSrc = `${rootDir}/othrys/src`
+  // Sibling Titans import each other (iapetus -> atlas, talos -> atlas and
+  // iapetus, kronos -> all of them). Listing every package's src directory
+  // means those imports resolve from the checkout itself, so the worker does
+  // not depend on where an editable install happens to point.
+  const siblingSrc = SIBLING_TITAN_DIRS
+    .map((dir) => `${rootDir}/${dir}/src`)
+    .filter((path) => path !== titanSrc)
   const existingPp = process.env.PYTHONPATH ? `:${process.env.PYTHONPATH}` : ''
-  env.PYTHONPATH = `${titanSrc}:${othrysSrc}${existingPp}`
+  env.PYTHONPATH = [titanSrc, othrysSrc, ...siblingSrc, existingPp].filter(Boolean).join(':')
 
   // MF-1: hand the routed mode identity to the worker. `othrys.llm.BaseLLM`
   // reads this and prepends the engine directive to the Titan's own prompt.
@@ -270,9 +295,9 @@ export async function spawnPythonTitan(
             output: parsed.output ?? String(output),
             metadata: parsed.metadata ?? { mode: titan.mode },
             passed: intermediate ? false : (parsed.passed ?? true),
-            status: parsed.status ?? intermediate ?? (parsed.passed === false ? 'failed' : 'completed'),
+            status: parsed.status ?? intermediate?.status ?? (parsed.passed === false ? 'failed' : 'completed'),
             checks: intermediate
-              ? [{ name: 'workflow', passed: false, detail: 'Titan returned an intermediate workflow state' }]
+              ? [{ name: 'workflow', passed: false, detail: intermediateDetail(intermediate) }]
               : (parsed.checks ?? []),
           })
           return
@@ -281,14 +306,14 @@ export async function spawnPythonTitan(
         // Not JSON — return raw output
       }
 
-      if (typeof parsedWorkflowStatus(output) === 'string') {
-        const status = parsedWorkflowStatus(output)
+      const intermediate = parsedWorkflowStatus(output)
+      if (intermediate) {
         finish({
           output,
           metadata: { mode: titan.mode, exitCode: 0 },
           passed: false,
-          status,
-          checks: [{ name: 'workflow', passed: false, detail: 'Titan returned an intermediate workflow state' }],
+          status: intermediate.status,
+          checks: [{ name: 'workflow', passed: false, detail: intermediateDetail(intermediate) }],
         })
         return
       }
@@ -322,11 +347,37 @@ export function summarizeFailure(stderr: string, exitCode: number): string {
   return last.length > 300 ? `${last.slice(0, 297)}...` : last
 }
 
-function parsedWorkflowStatus(output: string): 'intermediate' | undefined {
+/**
+ * The state of a worker that stopped part-way through a multi-step workflow.
+ *
+ * A planner such as Coeus answers with an interview draft rather than a
+ * finished result. The run is not a success, but it is not a failure either:
+ * it is a continuation point, so the draft location has to reach the operator.
+ */
+interface IntermediateWorkflow {
+  status: 'intermediate'
+  draft?: string
+}
+
+function parsedWorkflowStatus(output: string): IntermediateWorkflow | undefined {
   try {
     const parsed = JSON.parse(output) as { phase?: string; draft?: string }
-    return parsed.phase === 'inquiry' && typeof parsed.draft === 'string' ? 'intermediate' : undefined
+    if (parsed.phase !== 'inquiry' || typeof parsed.draft !== 'string') return undefined
+    return { status: 'intermediate', draft: parsed.draft }
   } catch {
     return undefined
   }
+}
+
+/**
+ * Why a run stopped short, and what the operator can do next.
+ *
+ * Without the draft location the operator is left with "an intermediate
+ * workflow state" and no way to continue.
+ */
+function intermediateDetail(intermediate: IntermediateWorkflow): string {
+  const base = 'Titan returned an intermediate workflow state'
+  return intermediate.draft
+    ? `${base}. Continue it with: ./bin/mount-othrys coeus continue ${intermediate.draft}`
+    : base
 }

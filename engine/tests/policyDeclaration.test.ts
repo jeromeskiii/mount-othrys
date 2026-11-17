@@ -47,6 +47,21 @@ describe('declared policy', () => {
 
   it('leaves the declaration unchanged after a failed check', () => {
     const original = readFileSync(declaration, 'utf8')
+    const widened = original.replace(/^ {2}- cat$/m, '  - cat\n  - curl')
+    writeFileSync(declaration, widened, 'utf8')
+    let afterGate = ''
+    try {
+      try {
+        execFileSync('bash', [gate], { encoding: 'utf8', stdio: 'pipe' })
+      } catch {
+        // The widened declaration is rejected; that is the point of the check.
+      }
+      // The gate must not rewrite the declaration it is checking.
+      afterGate = readFileSync(declaration, 'utf8')
+    } finally {
+      writeFileSync(declaration, original, 'utf8')
+    }
+    expect(afterGate).toBe(widened)
     expect(readFileSync(declaration, 'utf8')).toBe(original)
   })
 })

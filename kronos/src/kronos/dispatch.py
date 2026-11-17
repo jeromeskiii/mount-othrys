@@ -10,38 +10,46 @@ class DispatchPlan:
     explanation: str
 
 
-def build_dispatch_plan(titan_key: str, message: str, titan_args: list[str] | None = None) -> DispatchPlan:
+def build_dispatch_plan(
+    titan_key: str,
+    message: str,
+    titan_args: list[str] | None = None,
+    json_output: bool = False,
+) -> DispatchPlan:
     extra = titan_args or []
+    # The engine consumes a Titan's stdout as a single JSON document, so a
+    # dispatched worker has to be asked for JSON when the caller asked for it.
+    prefix = ["--json"] if json_output else []
 
     if titan_key == "coeus":
         if extra:
-            return DispatchPlan(command="coeus", args=extra, explanation="User-supplied Coeus args")
+            return DispatchPlan(command="coeus", args=prefix + extra, explanation="User-supplied Coeus args")
         return DispatchPlan(
             command="coeus",
-            args=["interview", message],
+            args=prefix + ["interview", message],
             explanation="Natural-language planning request → `coeus interview <message>`",
         )
 
     if titan_key == "atlas":
         if extra:
-            return DispatchPlan(command="atlas", args=extra, explanation="User-supplied Atlas args")
+            return DispatchPlan(command="atlas", args=prefix + extra, explanation="User-supplied Atlas args")
         raise ValueError("Atlas execution requires explicit titan args, e.g. `--titan-args run <boulder-name>`.")
 
     if titan_key == "iapetus":
         if extra:
-            return DispatchPlan(command="iapetus", args=extra, explanation="User-supplied Iapetus args")
+            return DispatchPlan(command="iapetus", args=prefix + extra, explanation="User-supplied Iapetus args")
         return DispatchPlan(
             command="iapetus",
-            args=["execute", "--objective", message],
+            args=prefix + ["execute", "--objective", message],
             explanation="Deep execution request → `iapetus execute --objective <message>`",
         )
 
     if titan_key == "talos":
         if extra:
-            return DispatchPlan(command="talos", args=extra, explanation="User-supplied Talos args")
+            return DispatchPlan(command="talos", args=prefix + extra, explanation="User-supplied Talos args")
         return DispatchPlan(
             command="talos",
-            args=["ask", message],
+            args=prefix + ["ask", message],
             explanation="General task request → `talos ask <message>`",
         )
 
@@ -49,12 +57,12 @@ def build_dispatch_plan(titan_key: str, message: str, titan_args: list[str] | No
         if extra:
             return DispatchPlan(
                 command="iapetus",
-                args=extra,
+                args=prefix + extra,
                 explanation="Explicit advisory override using supplied args",
             )
         return DispatchPlan(
             command="iapetus",
-            args=["analyze", "--objective", message],
+            args=prefix + ["analyze", "--objective", message],
             explanation="Themis is wired via read-only deep analysis",
         )
 
@@ -62,12 +70,12 @@ def build_dispatch_plan(titan_key: str, message: str, titan_args: list[str] | No
         if extra:
             return DispatchPlan(
                 command="iapetus",
-                args=extra,
+                args=prefix + extra,
                 explanation="Explicit Heracles override using supplied args",
             )
         return DispatchPlan(
             command="iapetus",
-            args=[
+            args=prefix + [
                 "execute",
                 "--objective",
                 f"HERACLES MODE ENABLED! {message}",
@@ -79,10 +87,10 @@ def build_dispatch_plan(titan_key: str, message: str, titan_args: list[str] | No
 
     if titan_key == "coordinator":
         if extra:
-            return DispatchPlan(command="talos", args=extra, explanation="User-supplied Coordinator args dispatched to talos")
+            return DispatchPlan(command="talos", args=prefix + extra, explanation="User-supplied Coordinator args dispatched to talos")
         return DispatchPlan(
             command="talos",
-            args=["ask", message],
+            args=prefix + ["ask", message],
             explanation="Strategic coordination request delegated to orchestrator → `talos ask <message>`",
         )
 

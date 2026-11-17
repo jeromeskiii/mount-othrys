@@ -13,11 +13,14 @@ import anthropic
 openai: Any | None = None
 
 
-def _openai_client(api_key: str, timeout: int) -> Any:
+def _openai_client(api_key: str, timeout: int, base_url: str | None = None) -> Any:
     global openai
     if openai is None:
         openai = import_module("openai")
-    return openai.OpenAI(api_key=api_key, timeout=float(timeout))
+    options: dict[str, Any] = {"api_key": api_key, "timeout": float(timeout)}
+    if base_url is not None:
+        options["base_url"] = base_url
+    return openai.OpenAI(**options)
 
 from .config import DEFAULT_TIMEOUT, load_env
 from .context import load_context
@@ -29,6 +32,20 @@ from .types import AgentRunResult, LLMConfig, ToolCallRecord
 # thinking with HTTP 400 "adaptive thinking is not supported on this model".
 _ADAPTIVE_MIN_VERSION = (4, 6)
 _MIN_THINKING_BUDGET = 1024
+
+# The OpenAI chat models this project targets (gpt-4o-mini and peers) reject a
+# request whose completion budget exceeds 16384 tokens with HTTP 400. The cap
+# has to be applied to the value that actually reaches the API, not only to the
+# stored config: a caller may pass its own `max_tokens`, and that argument must
+# not be able to raise the ceiling.
+OPENAI_MAX_OUTPUT_TOKENS = 16_000
+
+# Local llama-server used by the `humanizer` provider. llama.cpp serves an
+# OpenAI-compatible API under /v1 alongside its native /completion endpoint.
+HUMANIZER_URL_ENV_VAR = "OTHRYS_HUMANIZER_URL"
+HUMANIZER_MODEL_ENV_VAR = "OTHRYS_HUMANIZER_MODEL"
+HUMANIZER_DEFAULT_URL = "http://127.0.0.1:8080"
+HUMANIZER_DEFAULT_MODEL = "local-model"
 
 
 def _model_version(model: str) -> tuple[int, int] | None:
@@ -56,13 +73,28 @@ class BaseLLM:
         self.config = self.context.apply_to(config or LLMConfig())
         load_env()
         self.provider_name = (self.config.provider or os.environ.get("OTHRYS_PROVIDER", "anthropic")).lower()
-        if self.provider_name not in {"anthropic", "openai"}:
+        if self.provider_name not in {"anthropic", "openai", "humanizer"}:
             raise RuntimeError(f"Unsupported LLM provider: {self.provider_name}")
+        if self.provider_name == "humanizer":
+            # A local llama-server. It speaks the OpenAI-compatible API, so the
+            # same client and the same agent loop are reused; only the endpoint
+            # and the model id change, and no API key is involved.
+            base_url = os.environ.get(HUMANIZER_URL_ENV_VAR, HUMANIZER_DEFAULT_URL).rstrip("/") + "/v1"
+            model = os.environ.get(HUMANIZER_MODEL_ENV_VAR, HUMANIZER_DEFAULT_MODEL)
+            self.config = replace(
+                self.config,
+                model=model,
+                max_tokens=min(self.config.max_tokens, OPENAI_MAX_OUTPUT_TOKENS),
+            )
+            self.client = _openai_client("local-llama-server", timeout, base_url=base_url)
+            return
         if self.provider_name == "openai":
             model = self.config.model
             if model.startswith("claude"):
                 model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-            self.config = replace(self.config, model=model, max_tokens=min(self.config.max_tokens, 16_000))
+            self.config = replace(
+                self.config, model=model, max_tokens=min(self.config.max_tokens, OPENAI_MAX_OUTPUT_TOKENS)
+            )
         api_key_name = "OPENAI_API_KEY" if self.provider_name == "openai" else "ANTHROPIC_API_KEY"
         api_key = self.config.api_key or os.environ.get(api_key_name)
         if not api_key:
@@ -74,7 +106,17 @@ class BaseLLM:
         else:
             self.client = anthropic.Anthropic(api_key=api_key, timeout=anthropic.Timeout(float(timeout)))
 
-    def _thinking(self, max_tokens: int) -> dict | None:
+    def _effective_max(self, max_tokens: int | None) -> int:
+        """The completion budget that reaches the API.
+
+        The configured value is the ceiling, never a floor: an explicit
+        `max_tokens` argument may lower the budget but must never raise it past
+        what the provider accepts.
+        """
+        requested = max_tokens or self.config.max_tokens
+        return max(1, min(requested, self.config.max_tokens))
+
+    def _thinking(self, max_tokens: int) -> dict[str, Any] | None:
         if self.config.thinking_budget <= 0:
             return None
         version = _model_version(self.config.model)
@@ -85,7 +127,7 @@ class BaseLLM:
         budget = min(self.config.thinking_budget, max_tokens - _MIN_THINKING_BUDGET)
         return {"type": "enabled", "budget_tokens": max(budget, _MIN_THINKING_BUDGET)}
 
-    def _system_block(self, system: str) -> list[dict]:
+    def _system_block(self, system: str) -> list[dict[str, Any]]:
         # MF-1: the engine's routed mode identity is prepended to the worker's
         # own system prompt rather than replacing it, so engine metadata is
         # honoured without discarding the Titan personas.
@@ -97,9 +139,9 @@ class BaseLLM:
             }
         ]
 
-    def call(self, system: str, messages: list[dict], max_tokens: int | None = None) -> str:
-        effective_max = max_tokens or self.config.max_tokens
-        if self.provider_name == "openai":
+    def call(self, system: str, messages: list[dict[str, Any]], max_tokens: int | None = None) -> str:
+        effective_max = self._effective_max(max_tokens)
+        if self.provider_name in {"openai", "humanizer"}:
             response = self.client.chat.completions.create(
                 model=self.config.model,
                 max_tokens=effective_max,
@@ -128,23 +170,23 @@ class BaseLLM:
         self,
         system: str,
         user_prompt: str,
-        tools: list[dict],
-        tool_dispatch: Callable[[str, dict], tuple[str, bool]],
+        tools: list[dict[str, Any]],
+        tool_dispatch: Callable[[str, dict[str, Any]], tuple[str, bool]],
         max_iterations: int = 25,
         max_tokens: int | None = None,
-        on_event: Callable[[str, dict], None] | None = None,
+        on_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> AgentRunResult:
-        if self.provider_name == "openai":
+        if self.provider_name in {"openai", "humanizer"}:
             return self._run_openai_agent(system, user_prompt, tools, tool_dispatch, max_iterations, max_tokens, on_event)
 
         system_blocks = self._system_block(system)
-        messages: list[dict] = [{"role": "user", "content": user_prompt}]
+        messages: list[dict[str, Any]] = [{"role": "user", "content": user_prompt}]
         tool_calls: list[ToolCallRecord] = []
         final_text = ""
         stop_reason = ""
         thinking_content: list[str] = []
         iteration = 0
-        effective_max = max_tokens or self.config.max_tokens
+        effective_max = self._effective_max(max_tokens)
 
         for iteration in range(1, max_iterations + 1):
             kwargs: dict[str, Any] = {
@@ -159,7 +201,7 @@ class BaseLLM:
                 kwargs["thinking"] = cast(Any, thinking)
             response = self.client.messages.create(**kwargs)
             stop_reason = response.stop_reason or ""
-            assistant_content: list[dict] = []
+            assistant_content: list[dict[str, Any]] = []
             tool_uses: list[Any] = []
             text_chunks: list[str] = []
             for block in response.content:
@@ -196,7 +238,7 @@ class BaseLLM:
                 break
 
             messages.append({"role": "assistant", "content": assistant_content})
-            tool_results: list[dict] = []
+            tool_results: list[dict[str, Any]] = []
             for tu in tool_uses:
                 if on_event:
                     on_event("tool_use", {"name": tu.name, "input": tu.input})
@@ -231,11 +273,11 @@ class BaseLLM:
         self,
         system: str,
         user_prompt: str,
-        tools: list[dict],
-        tool_dispatch: Callable[[str, dict], tuple[str, bool]],
+        tools: list[dict[str, Any]],
+        tool_dispatch: Callable[[str, dict[str, Any]], tuple[str, bool]],
         max_iterations: int,
         max_tokens: int | None,
-        on_event: Callable[[str, dict], None] | None,
+        on_event: Callable[[str, dict[str, Any]], None] | None,
     ) -> AgentRunResult:
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.context.compose_system_prompt(system)},
@@ -244,7 +286,7 @@ class BaseLLM:
         tool_calls: list[ToolCallRecord] = []
         final_text = ""
         stop_reason = ""
-        effective_max = max_tokens or self.config.max_tokens
+        effective_max = self._effective_max(max_tokens)
         openai_tools = _openai_tools(tools)
 
         for iteration in range(1, max_iterations + 1):
@@ -329,7 +371,7 @@ class BaseLLM:
         )
 
 
-def _openai_tools(tools: list[dict]) -> list[dict]:
+def _openai_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {
             "type": "function",

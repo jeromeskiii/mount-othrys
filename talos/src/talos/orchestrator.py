@@ -140,6 +140,8 @@ class TalosOrchestrator:
                     "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS", "TALOS_SESSION", "TALOS_STATE_DIR",
                 }),
                 timeout=600,
+                # The dispatched Titan has to reach the model provider.
+                allow_network=True,
             )
             output = (proc.stdout or "") + (proc.stderr or "")
             return proc.returncode, output

@@ -26,8 +26,8 @@ if [ -n "${STOP_SLOP_LINT:-}" ] && [ -f "${STOP_SLOP_LINT}" ]; then
   LINTER="${STOP_SLOP_LINT}"
 elif [ -f "$ROOT_DIR/../stop-slop/scripts/lint.py" ]; then
   LINTER="$ROOT_DIR/../stop-slop/scripts/lint.py"
-elif [ -f "/Users/ohmskiii/Projects & Builds/stop-slop/scripts/lint.py" ]; then
-  LINTER="/Users/ohmskiii/Projects & Builds/stop-slop/scripts/lint.py"
+elif [ -f "$HOME/Projects & Builds/stop-slop/scripts/lint.py" ]; then
+  LINTER="$HOME/Projects & Builds/stop-slop/scripts/lint.py"
 fi
 
 not_run() {

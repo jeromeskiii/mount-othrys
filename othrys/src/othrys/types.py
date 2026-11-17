@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Any
 
 from .config import DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_TEMPERATURE, DEFAULT_THINKING_BUDGET
 
@@ -16,7 +17,7 @@ class LLMConfig:
 @dataclass
 class ToolCallRecord:
     name: str
-    input: dict
+    input: dict[str, Any]
     result: str
     is_error: bool = False
 

@@ -185,7 +185,10 @@ Linux supports builds and tests, while runtime execution waits for a Linux sandb
 Target-project verification is opt-in; use it only in trusted workdirs. The sandbox blocks
 network access, while host read permissions remain a known hardening item. Real provider-backed
 agent runs require `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or a local `llama-server` instance
-when using the `humanizer` provider (`http://127.0.0.1:8080/completion`).
+when using the `humanizer` provider. The `humanizer` provider talks to that server's
+OpenAI-compatible API at `http://127.0.0.1:8080/v1`; set `OTHRYS_HUMANIZER_URL` to move it and
+`OTHRYS_HUMANIZER_MODEL` to name the model. The native `/completion` endpoint stays available for
+the prose-rewriting `HumanizerProvider`.
 
 ### CLI Usage
 ```bash
@@ -213,6 +216,33 @@ when using the `humanizer` provider (`http://127.0.0.1:8080/completion`).
 ./bin/mount-othrys ask "inspect the project" --retries 2
 ```
 
+### Providers
+
+Set the provider with `config set provider <name>`. It applies to every Titan
+in the run:
+
+| Provider | Backend | Credential |
+|----------|---------|------------|
+| `openai` (default) | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` |
+| `humanizer` | a local llama-server at `http://127.0.0.1:8080/v1` | none |
+
+Only the selected provider's credential reaches a worker. The `humanizer`
+provider needs no key at all, so a local model server works offline.
+
+### Titan outcomes
+
+A Titan that answers finishes the run. A Titan that opens a multi-step workflow
+reports an intermediate state instead, because the work is not finished: Coeus
+answers with an interview draft and the run points at the command that
+continues it.
+
+```bash
+./bin/mount-othrys ask --titan coeus "plan this feature" --workdir <project>
+# ✗ workflow: Titan returned an intermediate workflow state.
+#   Continue it with: ./bin/mount-othrys coeus continue <draft path>
+```
+
 ### Quality Assurance & Testing
 ```bash
 # Run all tests and type checks across all 9 packages
@@ -222,21 +252,28 @@ make check
 ./check-all.sh
 ```
 
-The current gate covers TypeScript builds, strict Python type checks, all
-package tests, 28 cross-language command-policy cases, 23 canonical routing
-examples, Stop-Slop prompt compliance (10 core prompt and doc files), Humanizer
-provider verification, declared policy parity against the enforced boundary,
-polyglot target verification across Node, Python, Cargo, and Make workspaces,
-cross-IDE domain skill discovery across .agents and .claude formats,
+The current gate covers TypeScript builds, strict Python type checks (the shared
+`othrys` library included), all package tests, 26 cross-language command-policy
+cases, 23 canonical routing examples, Stop-Slop prompt compliance (10 core prompt
+and doc files), Humanizer provider verification, declared policy parity against the
+enforced boundary, polyglot target verification across Node, Python, Cargo, and Make
+workspaces, cross-IDE domain skill discovery across .agents and .claude formats,
 security posture verification via Jarvis-05, and adversarial boundary trials
 (Seatbelt escape, tool guard rejection, audit tampering, and resource ceilings).
 Atlas verification is fail-closed: missing or failing verification evidence halts
 execution. The verifier creates scratch space outside the target workdir and
 grants that directory as an explicit sandbox write root, so target-project Git
-scans do not mistake verifier temporary files for project files. Remaining risks include
-host-level sandbox hardening where bwrap is not installed on Linux, live model
-provider key availability for end-to-end reasoning, and compiler build-script
-execution boundaries inside complex polyglot workspaces.
+scans do not mistake verifier temporary files for project files.
+
+`make check` and `./check-all.sh` run the same checks, and both now include the
+two cross-language parity gates that CI runs. A boundary trial that cannot run on
+the current machine fails the gate instead of reporting a pass it did not earn.
+
+Remaining risks include host-level sandbox hardening where bwrap is not installed
+on Linux, live model provider key availability for end-to-end reasoning, compiler
+build-script execution boundaries inside complex polyglot workspaces, and the fact
+that the Stop-Slop gate does not yet cover `engine/src/**` (the engine's Titan
+descriptions still carry em dashes and adverbs that the rulebook rejects).
 
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
@@ -248,9 +285,38 @@ run with kernel resource limits (`RLIMIT_FSIZE`, `RLIMIT_CPU`). Local run journa
 [`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) documents repository remediations with
 evidence and residual risks. The report covers engine context propagation, a single canonical
 routing table, and follow-on findings with per-finding impact, root cause, and verification.
-Supporting detail lives in [`docs/REMEDIATION.md`](docs/REMEDIATION.md),
-[`docs/CI-GUARDRAIL.md`](docs/CI-GUARDRAIL.md), and the [`docs/validation/`](docs/validation/)
-evidence archive.
+[`docs/REMEDIATION-2026-11-17.md`](docs/REMEDIATION-2026-11-17.md) records the runtime
+remediation of the Titan dispatch and provider paths. Supporting detail lives in
+[`docs/REMEDIATION.md`](docs/REMEDIATION.md), [`docs/CI-GUARDRAIL.md`](docs/CI-GUARDRAIL.md),
+and the [`docs/validation/`](docs/validation/) evidence archive.
+
+### 2026-11-17 validation
+
+Full Mount Othrys gate: **PASS** (12/12 steps, exit 0).
+
+- TypeScript builds and strict type checks: **PASS** (engine, themis, heracles).
+- TypeScript tests: **PASS** (132 engine, 15 Themis, 10 Heracles).
+- Python type checks: **PASS** (58 files aggregate; 6 packages strict, `othrys` included).
+- Python tests: **PASS** (159).
+- Cross-language command-policy parity: **PASS** (26 cases).
+- Cross-language routing parity: **PASS** (7 entries, 23 golden examples).
+- Declared policy against the enforced boundary: **PASS** (145 lines).
+- Security posture (Jarvis-05): **PASS** (no HIGH secret findings).
+- Stop-Slop prompt and prose gate: **PASS** (10 target files, 0 violations).
+- Boundary trials: **PASS** (5 probes, 18 checks, 0 skipped).
+
+Runtime, against a live provider and a live sandbox:
+
+- All seven Titans answered a request; six finished the run and Coeus
+  returned an intermediate interview draft with its continuation command.
+- Target verification ran the real build, test and lint of an npm target, a
+  Python target, a Make target and a Cargo target inside the sandbox.
+- A failing target exited 1 with the failing check named.
+- The sandbox refused a worker that tried to write outside its root, to write to
+  `/etc`, to run `rm -rf /`, to run an unapproved executable and to chain shell
+  commands.
+- SIGINT cancelled a running worker and left a cancelled run journal.
+- The audit trail verified after 17 chained entries.
 
 ### 2026-11-07 validation
 

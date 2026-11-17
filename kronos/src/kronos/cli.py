@@ -78,7 +78,7 @@ def _resolve_invocation(command: str) -> tuple[list[str], dict[str, str]]:
     return [command], {**os.environ}
 
 
-def _run_command(command: str, args: list[str], workdir: str = ".") -> int:
+def _run_command(command: str, args: list[str], workdir: str = ".") -> tuple[int, str, str]:
     resolved, env = _resolve_invocation(command)
     cmd = resolved + args
     try:
@@ -89,17 +89,22 @@ def _run_command(command: str, args: list[str], workdir: str = ".") -> int:
             env=safe_env(env, allowed_extra={
                     "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT", "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS", "OTHRYS_STATE_DIR",
             }),
+            # The dispatched worker is a Titan: it has to reach the model
+            # provider. Everything else the sandbox enforces stays in force.
+            allow_network=True,
         )
-        return proc.returncode
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
     except SandboxUnavailableError as e:
         print(f"Error: {e}", file=sys.stderr)
-        return 125
+        return 125, "", str(e)
     except FileNotFoundError as e:
-        print(f"Error: failed to execute '{' '.join(resolved)}': {e}", file=sys.stderr)
-        return 127
+        message = f"Error: failed to execute '{' '.join(resolved)}': {e}"
+        print(message, file=sys.stderr)
+        return 127, "", message
     except subprocess.TimeoutExpired:
-        print(f"Error: {command} timed out after 600s", file=sys.stderr)
-        return 124
+        message = f"Error: {command} timed out after 600s"
+        print(message, file=sys.stderr)
+        return 124, "", message
 
 
 def cmd_route(args: argparse.Namespace) -> None:
@@ -115,22 +120,32 @@ def cmd_route(args: argparse.Namespace) -> None:
         "reason": reason,
         "cli_command": titan.cli_command,
     }
-    if args.json:
+    if args.json and not args.execute:
         _print(result, as_json=True)
-    else:
+        return
+    if not args.json:
         print(f"  → {titan.name} ({titan.domain.value})")
         print(f"    Reason: {reason}")
         print(f"    Command: {titan.cli_command}")
     if args.execute:
         try:
-            plan = build_dispatch_plan(titan.mode.value, message, args.titan_args)
+            plan = build_dispatch_plan(titan.mode.value, message, args.titan_args, json_output=args.json)
         except ValueError as e:
             print(str(e), file=sys.stderr)
             sys.exit(2)
         if not args.json:
             print(f"    Dispatch: {plan.command} {' '.join(plan.args)}")
             print(f"    Wiring: {plan.explanation}")
-        code = _run_command(plan.command, plan.args, workdir=args.workdir or ".")
+        code, stdout, stderr = _run_command(plan.command, plan.args, workdir=args.workdir or ".")
+        if args.json:
+            # One JSON document on stdout: the route plus what the dispatched
+            # worker produced.
+            _print({**result, "exitCode": code, "output": stdout.strip()}, as_json=True)
+        else:
+            if stdout:
+                print(stdout, end="" if stdout.endswith("\n") else "\n")
+        if stderr:
+            print(stderr, file=sys.stderr)
         sys.exit(code)
 
 
@@ -207,14 +222,20 @@ def cmd_ask(args: argparse.Namespace) -> None:
         print(f"  Campaign: {campaign_id[:8]}… (stored in Fortress)")
 
     try:
-        plan = build_dispatch_plan(titan.mode.value, args.message, titan_args)
+        plan = build_dispatch_plan(titan.mode.value, args.message, titan_args, json_output=args.json)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         sys.exit(2)
     if not args.json:
         print(f"  Dispatch: {plan.command} {' '.join(plan.args)}")
         print(f"  Wiring: {plan.explanation}")
-    code = _run_command(plan.command, plan.args, workdir=args.workdir or ".")
+    code, stdout, stderr = _run_command(plan.command, plan.args, workdir=args.workdir or ".")
+    if stdout:
+        # The dispatched worker's result is the answer to this request, so it
+        # has to reach the caller rather than being swallowed here.
+        print(stdout, end="" if stdout.endswith("\n") else "\n")
+    if stderr:
+        print(stderr, file=sys.stderr)
     sys.exit(code)
 
 

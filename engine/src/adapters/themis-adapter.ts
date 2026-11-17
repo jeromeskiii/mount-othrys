@@ -4,6 +4,9 @@ import { OpenAIProvider } from '../providers/OpenAIProvider.js'
 import type { LLMProvider } from '../providers/LLMProvider.js'
 import { resolveSystemPrompt } from './engineContext.js'
 
+export const HUMANIZER_URL_ENV_VAR = 'OTHRYS_HUMANIZER_URL'
+export const HUMANIZER_DEFAULT_URL = 'http://127.0.0.1:8080'
+
 const THEMIS_SYSTEM_PROMPT = `You are Themis: Strategic Technical Advisor.
 
 You are a strategic technical advisor with deep reasoning capabilities,
@@ -28,6 +31,15 @@ export interface ThemisAdapterOptions {
   timeoutMs?: number
   maxTokens?: number
   /**
+   * Which backend answers the consultation.
+   *
+   * `openai` talks to the hosted API. `humanizer` talks to a local
+   * llama-server, which serves an OpenAI-compatible API under `/v1`, so the
+   * same client is reused with a different endpoint and no key.
+   */
+  backend?: 'openai' | 'humanizer'
+  humanizerBaseUrl?: string
+  /**
    * Injection seam for tests. Defaults to an OpenAI-backed provider; supplying
    * one keeps the adapter's request shape assertable without network access.
    */
@@ -44,11 +56,19 @@ export class ThemisAdapter implements TitanAdapter {
     this.maxTokens = Math.max(1, options.maxTokens ?? 16_000)
     this.provider =
       options.provider ??
-      new OpenAIProvider({
-        apiKey: options.apiKey,
-        defaultModel: options.model ?? 'gpt-4o',
-        timeoutMs: options.timeoutMs,
-      })
+      (options.backend === 'humanizer'
+        ? new OpenAIProvider({
+            // A local llama-server has no credential to present.
+            apiKey: '',
+            baseUrl: `${(options.humanizerBaseUrl ?? process.env[HUMANIZER_URL_ENV_VAR] ?? HUMANIZER_DEFAULT_URL).replace(/\/+$/, '')}/v1`,
+            defaultModel: options.model ?? 'local-model',
+            timeoutMs: options.timeoutMs,
+          })
+        : new OpenAIProvider({
+            apiKey: options.apiKey,
+            defaultModel: options.model ?? 'gpt-4o',
+            timeoutMs: options.timeoutMs,
+          }))
   }
 
   async execute(input: TitanInput): Promise<TitanOutput> {

@@ -31,7 +31,7 @@ async function main() {
 
       if (result.status === 'skipped') {
         skippedProbes++
-        console.log(`  SKIP  ${file} — ${result.reason}`)
+        console.error(`  SKIP  ${file} — ${result.reason}`)
         continue
       }
 
@@ -60,6 +60,12 @@ async function main() {
   console.log(`Summary: ${passedProbes} passed, ${failedProbes} failed, ${skippedProbes} skipped (${totalChecks} total checks)`)
 
   if (failedProbes > 0) {
+    process.exit(1)
+  }
+  if (skippedProbes > 0) {
+    // A probe that could not run asserted nothing. Reporting that as a pass
+    // would hide the boundary it was written to defend.
+    console.error('A boundary probe did not run; the boundary is unverified.')
     process.exit(1)
   }
 }

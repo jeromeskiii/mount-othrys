@@ -5,7 +5,7 @@ import shlex
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Callable, Final
 
 from .command_policy import parse_command
 from .sandbox import SandboxUnavailableError, run_isolated, safe_env
@@ -137,7 +137,7 @@ def _safe_env() -> dict[str, str]:
     return safe_env()
 
 
-def tool_specs(ctx: ToolContext | None = None) -> list[dict]:
+def tool_specs(ctx: ToolContext | None = None) -> list[dict[str, Any]]:
     allowed_tools = ctx.allowed_tools if ctx is not None else ALL_TOOLS
     specs = [
         {
@@ -209,8 +209,8 @@ def tool_specs(ctx: ToolContext | None = None) -> list[dict]:
     return [spec for spec in specs if spec["name"] in allowed_tools]
 
 
-def make_dispatcher(ctx: ToolContext):
-    def dispatch(name: str, args: dict) -> tuple[str, bool]:
+def make_dispatcher(ctx: ToolContext) -> Callable[[str, dict[str, Any]], tuple[str, bool]]:
+    def dispatch(name: str, args: dict[str, Any]) -> tuple[str, bool]:
         try:
             if name not in ALL_TOOLS:
                 return f"Unknown tool: {name}", True
@@ -233,7 +233,7 @@ def make_dispatcher(ctx: ToolContext):
     return dispatch
 
 
-def _run_bash(ctx: ToolContext, args: dict) -> tuple[str, bool]:
+def _run_bash(ctx: ToolContext, args: dict[str, Any]) -> tuple[str, bool]:
     raw_cmd = args.get("command", "").strip()
     decision = parse_command(raw_cmd)
     if decision.argv is None:
@@ -264,7 +264,7 @@ def _run_bash(ctx: ToolContext, args: dict) -> tuple[str, bool]:
     return _truncate(body), proc.returncode != 0
 
 
-def _do_read(ctx: ToolContext, args: dict) -> tuple[str, bool]:
+def _do_read(ctx: ToolContext, args: dict[str, Any]) -> tuple[str, bool]:
     p = _resolve(ctx, args["path"])
     if not _under_workdir(ctx, p):
         return f"Refused: {p} is outside workdir {ctx.workdir}", True
@@ -275,7 +275,7 @@ def _do_read(ctx: ToolContext, args: dict) -> tuple[str, bool]:
     return _truncate(p.read_text(errors="replace")), False
 
 
-def _do_write(ctx: ToolContext, args: dict) -> tuple[str, bool]:
+def _do_write(ctx: ToolContext, args: dict[str, Any]) -> tuple[str, bool]:
     p = _resolve(ctx, args["path"])
     if not _under_write_scope(ctx, p):
         return f"Refused: {p} is outside the writable scope for {ctx.workdir}", True
@@ -286,7 +286,7 @@ def _do_write(ctx: ToolContext, args: dict) -> tuple[str, bool]:
     return f"Wrote {len(args['content'])} chars to {p}", False
 
 
-def _do_edit(ctx: ToolContext, args: dict) -> tuple[str, bool]:
+def _do_edit(ctx: ToolContext, args: dict[str, Any]) -> tuple[str, bool]:
     p = _resolve(ctx, args["path"])
     if not _under_write_scope(ctx, p):
         return f"Refused: {p} is outside the writable scope for {ctx.workdir}", True
@@ -307,7 +307,7 @@ def _do_edit(ctx: ToolContext, args: dict) -> tuple[str, bool]:
     return f"Edited {p}", False
 
 
-def _do_list(ctx: ToolContext, args: dict) -> tuple[str, bool]:
+def _do_list(ctx: ToolContext, args: dict[str, Any]) -> tuple[str, bool]:
     p = _resolve(ctx, args["path"])
     if not _under_workdir(ctx, p):
         return f"Refused: {p} is outside workdir {ctx.workdir}", True

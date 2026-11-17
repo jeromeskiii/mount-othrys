@@ -81,6 +81,13 @@ for name, said, is_ in checks:
     if list(said) != list(is_):
         drift.append(f"{name}:\n    declared: {list(said)}\n    enforced: {list(is_)}")
 
+# A Titan that the declaration names but the engine does not enforce is a
+# claim the code does not honour, which is exactly what this gate exists to
+# catch. Iterating only the engine's registry would miss it.
+for titan in sorted(set(declared_scopes) | set(declared_tools)):
+    if titan not in scopes:
+        drift.append(f"titan {titan}: declared but the engine does not enforce it")
+
 if drift:
     print("The declared policy and the enforced boundary disagree:", file=sys.stderr)
     for entry in drift:

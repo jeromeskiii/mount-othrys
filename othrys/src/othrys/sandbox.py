@@ -19,6 +19,7 @@ CORRELATION_ID_ENV_VAR = "OTHRYS_CORRELATION_ID"
 _SAFE_ENV_VARS = frozenset({
     "PATH", "HOME", "LANG", "LC_ALL", "SHELL", "USER", "LOGNAME",
     "TMPDIR", "TERM", "PWD", "PYTHONPATH", "VIRTUAL_ENV", "NODE_PATH",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
     "OTHRYS_WRITABLE_PATHS", "OTHRYS_ALLOWED_TOOLS",
     MAX_CPU_SEC_ENV_VAR, MAX_FILE_BYTES_ENV_VAR, CORRELATION_ID_ENV_VAR,
 })
@@ -44,7 +45,16 @@ def run_isolated(
     write_paths: Iterable[Path] | None = None,
     max_cpu_seconds: int | None = None,
     max_file_size_bytes: int | None = None,
+    allow_network: bool = False,
 ) -> subprocess.CompletedProcess[str]:
+    """Run a command under OS-level isolation.
+
+    `allow_network` exists for the one case that genuinely needs egress: a
+    Titan worker that is itself dispatched to another Titan has to reach the
+    model provider. Every other boundary — filesystem writes, the executable
+    allowlist, the resource ceilings — is unchanged. It defaults to False, so
+    the verifier and the tool-level `bash` calls keep denying the network.
+    """
     if sys.platform == "linux":
         return _run_bwrap_isolated(
             argv,
@@ -54,6 +64,7 @@ def run_isolated(
             write_paths=write_paths,
             max_cpu_seconds=max_cpu_seconds,
             max_file_size_bytes=max_file_size_bytes,
+            allow_network=allow_network,
         )
     if sys.platform != "darwin":
         raise SandboxUnavailableError(f"Refused: isolation is unavailable on platform '{sys.platform}'")
@@ -135,7 +146,7 @@ def run_isolated(
             pass
 
     return subprocess.run(
-        (sandbox_exec, "-p", _seatbelt_profile(resolved_workdir, child_paths, roots), str(executable_path), *argv[1:]),
+        (sandbox_exec, "-p", _seatbelt_profile(resolved_workdir, child_paths, roots, allow_network), str(executable_path), *argv[1:]),
         capture_output=True,
         text=True,
         cwd=str(resolved_workdir),
@@ -149,6 +160,7 @@ def _seatbelt_profile(
     workdir: Path,
     executable_paths: tuple[Path, ...],
     write_paths: tuple[Path, ...] | None = None,
+    allow_network: bool = False,
 ) -> str:
     exec_rules = " ".join(f'(literal "{_quote(path)}")' for path in executable_paths)
     toolchains = [
@@ -181,10 +193,13 @@ def _seatbelt_profile(
     deny_read_rules = " ".join(f'(subpath "{_quote(path)}")' for path in protected_paths)
     roots = write_paths if write_paths is not None else (workdir,)
     write_rules = " ".join(f'(subpath "{_quote(path)}")' for path in roots)
+    # `(deny default)` already denies the network; the explicit rule is what
+    # makes the intent readable and lets a dispatched worker opt in.
+    network_rule = "(allow network*)" if allow_network else "(deny network*)"
     return "\n".join((
         "(version 1)",
         "(deny default)",
-        "(deny network*)",
+        network_rule,
         "(allow process-fork)",
         f'(allow process-exec* {exec_rules}{extra_exec} (subpath "{_quote(workdir)}"))',
         "(allow signal (target self))",
@@ -208,6 +223,7 @@ def _run_bwrap_isolated(
     write_paths: Iterable[Path] | None = None,
     max_cpu_seconds: int | None = None,
     max_file_size_bytes: int | None = None,
+    allow_network: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     bwrap = shutil.which("bwrap")
     if bwrap is None:
@@ -238,6 +254,10 @@ def _run_bwrap_isolated(
         "--dev", "/dev",
         "--tmpfs", "/tmp",
     ]
+    if allow_network:
+        # `--unshare-all` isolates the network namespace; a worker that has to
+        # reach the model provider needs the host's network back.
+        bwrap_cmd.append("--share-net")
     for root in roots:
         bwrap_cmd.extend(["--bind", str(root), str(root)])
     for protected in protected_paths:

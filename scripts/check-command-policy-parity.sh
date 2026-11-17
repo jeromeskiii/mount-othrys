@@ -42,4 +42,6 @@ for (const testCase of cases) {
 NODE
 
 cmp "$python_output" "$typescript_output"
-echo "PASS: command policy parity ($(wc -l < "$CASES") cases)"
+# The case count is the number of cases, not the number of lines in the file.
+case_count="$(python3 -c 'import json,os,sys; print(len(json.load(open(sys.argv[1]))))' "$CASES")"
+echo "PASS: command policy parity (${case_count} cases)"

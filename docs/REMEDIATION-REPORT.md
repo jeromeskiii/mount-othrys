@@ -308,6 +308,14 @@ Ordered by risk-reduction per unit of change. None of these are fixed yet.
 
 **Carried from earlier passes, unresolved:**
 
+> **Update (2026-11-17):** items 1 through 4 below were closed by later work and no longer
+> describe the repository. The permission model is enforced through
+> `resolveAllowedTools` -> `OTHRYS_ALLOWED_TOOLS` -> `othrys.tools.narrow_by_env`; target
+> verification is opt-in behind `--verify`; `heracles/dist` is asserted loadable by
+> `check-all.sh`; and engine configuration persists through `.othrys/config.json`.
+> `guardScope` itself still has no call site, but that is no longer a gap in the
+> enforcement path.
+
 1. **`guardScope` has 0 call sites** — the capability/permission model is not enforced (see #2 above).
 2. **`ask` auto-runs a target repository's build/test scripts** — arbitrary code execution (#1 above).
 3. **`heracles/dist` is not loadable** (#4 above).

@@ -1,0 +1,142 @@
+# Runtime Remediation — 2026-11-17
+
+**Baseline:** `5db3d18` (`main`, as found)
+**Scope:** the runtime findings from the initial project evaluation, P0 and P1.
+
+Every item below was reproduced before the change and re-verified after it, against a
+live provider and the real sandbox. The evidence is the command and its result, not an
+inspection of the source.
+
+---
+
+## R-1 — Iapetus could not run at all (High)
+
+**Evidence before.** `ask --titan iapetus` exited 1 with
+`BadRequestError: 400 - max_tokens is too large: 48000. This model supports at most 16384`.
+
+**Root cause.** `othrys/src/othrys/llm.py` clamped `self.config.max_tokens` to the provider
+ceiling in `__init__`, but `call()` computed `effective_max = max_tokens or self.config.max_tokens`.
+An explicit `max_tokens` argument therefore bypassed the clamp, and `iapetus/src/iapetus/cli.py`
+passes its own default of 48 000 on every call.
+
+**Change.** The configured value is now the ceiling for every request. `_effective_max()`
+applies it in `call()` and in both agent loops.
+
+**Verification.** `ask --titan iapetus` exits 0 and returns a full risk analysis.
+Regression test: `othrys/tests/test_llm_limits.py`.
+
+---
+
+## R-2 — Kronos could not dispatch any work (High)
+
+**Evidence before.** `ask --titan kronos` exited 1 with empty stdout and empty stderr.
+
+**Root cause.** The Seatbelt profile in `othrys/src/othrys/sandbox.py` denies the network, and
+`kronos/src/kronos/cli.py` runs every dispatched worker through `run_isolated`. The worker could
+not reach the model provider. The child's stderr was captured and discarded, so the failure was
+silent. The same defect affected the delegation path in `talos/src/talos/cli.py`,
+`talos/src/talos/titan_router.py` and `talos/src/talos/orchestrator.py`.
+
+**Change.** `run_isolated` takes `allow_network`, which defaults to False. The five nested
+dispatch sites opt in; the verifier, the sandbox runner and the model's `bash` tool keep denying
+the network. Dispatched workers now forward stdout and stderr, so a nested failure is visible
+instead of a bare exit code. Kronos also emits one JSON document in `--json` mode.
+
+**Verification.** `ask --titan kronos` exits 0 and returns the dispatched worker's answer.
+Regression test: `othrys/tests/test_sandbox_network.py`, which also proves that allowing the
+network does not relax the filesystem boundary.
+
+---
+
+## R-3 — The `humanizer` provider was inert and broke the install (Medium)
+
+**Evidence before.** `config set provider humanizer` was accepted, then `ask --titan talos`
+exited 1 with `RuntimeError: Unsupported LLM provider: humanizer`, while the native advisor
+silently kept using the hosted API.
+
+**Root cause.** `othrys/src/othrys/llm.py` knew only `anthropic` and `openai`, and
+`engine/src/adapters/themis-adapter.ts` always constructed the hosted client.
+
+**Change.** The `humanizer` provider now addresses a local llama-server through its
+OpenAI-compatible API, reusing the existing client and agent loop. `OpenAIProvider` no longer
+requires a credential for a loopback endpoint, and only the selected provider's credential
+reaches a worker. `OTHRYS_HUMANIZER_URL` and `OTHRYS_HUMANIZER_MODEL` move the endpoint and
+name the model.
+
+**Verification.** With a local server on `127.0.0.1:8080`, `ask --titan themis` and
+`ask --titan talos` both exit 0 and the server receives the request.
+Regression tests: `othrys/tests/test_humanizer_provider.py`,
+`engine/tests/themisProviderSelection.test.ts`.
+
+---
+
+## R-4 — A moved checkout broke every cross-Titan import (Medium)
+
+**Evidence before.** `ask --titan iapetus` failed with `ModuleNotFoundError: No module named
+'atlas'` because the editable installs in the virtual environments pointed at a path that no
+longer existed.
+
+**Root cause.** `pip install -e` records absolute paths, and the engine set the worker's
+`PYTHONPATH` to only the running Titan and the shared library, so a sibling import resolved
+solely through the editable install.
+
+**Change.** The worker path now lists every Titan's `src` directory. `setup.sh` derives its
+root from `BASH_SOURCE` and verifies after installing that each Titan can import its
+dependencies, failing loudly rather than deferring the failure to a run.
+
+**Verification.** `verify_python_install` passes for all five Titans and fails for a missing
+one. Regression test: `engine/tests/workerPathIsolation.test.ts`.
+
+---
+
+## R-5 — The local gate was weaker than CI (Medium)
+
+`make check` did not run the two cross-language parity gates that CI runs. Both are now part of
+`make check` and of `check-all.sh`. `docs/CI-GUARDRAIL.md` no longer claims the two are
+identical in the wrong direction.
+
+---
+
+## R-6 — Checks that asserted nothing (Medium)
+
+| Finding | Change |
+|---|---|
+| `engine/tests/policyDeclaration.test.ts` compared the policy file to itself | The test now asserts that the gate leaves the declaration untouched and that the restore works |
+| `othrys/tests/test_prompts_slop.py` passed when the audit reported `NOT RUN` | It now skips, so a missing linter is reported as blocked rather than as a pass |
+| The CI security-posture job was green with no Jarvis installed | The job now emits a warning that names what it did not verify |
+| The boundary trials skipped on Linux and the runner counted a skip as a pass | The probes ask whether a sandbox is available rather than which platform they are on, and the runner fails when a probe does not run. CI installs bubblewrap |
+| The `~/.ssh` probe passed on a machine with no `~/.ssh` | The probe now runs against a throwaway `HOME` with a real protected file and asserts the denial text |
+| The policy gate ignored a Titan the declaration names but the engine does not enforce | The gate now reports that drift |
+| The parity gate reported the file's line count as its case count | It reports the real number, 26 |
+
+---
+
+## R-7 — The shared library was not type checked (Medium)
+
+`othrys` holds the sandbox, the command policy and the tool dispatcher, and it had no strict
+configuration. It now passes `mypy --strict` and is checked under those settings by
+`check-all.sh`, by `make check` and by CI.
+
+---
+
+## R-8 — A planner could not be continued from the CLI (Medium)
+
+`ask --titan coeus` returned an intermediate state and said only "Titan returned an intermediate
+workflow state". It now names the draft and the command that continues it.
+
+---
+
+## Residual risks
+
+- The Stop-Slop gate still does not cover `engine/src/**`; the engine's Titan descriptions carry
+  em dashes and adverbs that the rulebook rejects. Covering it means rewriting user-facing text
+  and is left for a separate pass.
+- `toolBlocked` in the engine's registry is descriptive and is neither declared in
+  `.suit/policy.yaml` nor compared by the policy gate.
+- The Python command guard implements no blocked-pattern list, so the parity fixture covers only
+  the cases it lists.
+- The Linux bubblewrap path is covered by the trial runner's availability check and by the CI
+  install step, but it has not been executed on a Linux machine in this pass.
+- `atlas design` still writes a canned plan with one hardcoded task rather than designing.
+- `HeraclesAdapter`, `HumanizerProvider` (the prose rewriter), `FilePlanStore` and
+  `engine/src/validation/` remain unconnected to a command path.
