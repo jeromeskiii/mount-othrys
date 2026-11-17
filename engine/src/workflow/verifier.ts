@@ -14,6 +14,8 @@ export interface VerifyOptions {
   workdir: string
   rootDir?: string
   commands?: Array<{ name: string; command: string; timeout?: number }>
+  /** Run target commands in the current host environment when enabled by the caller. */
+  sandbox?: boolean
   fileChecks?: Array<{ name: string; path: string; shouldExist: boolean }>
 }
 
@@ -44,11 +46,12 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
     }
 
     try {
-      const { stdout, stderr } = await runIsolatedCommand(
+      const { stdout, stderr } = await runVerificationCommand(
         command.argv,
         options.workdir,
         command.timeout ?? DEFAULT_TIMEOUT_MS,
         options.rootDir,
+        options.sandbox !== false,
       )
       checks.push({ name: command.name, passed: true, detail: (stdout || stderr || '').trim().slice(0, 500) })
     } catch (err: unknown) {
@@ -87,12 +90,22 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
   return { passed: checks.every(check => check.passed), checks }
 }
 
-async function runIsolatedCommand(
+async function runVerificationCommand(
   argv: string[],
   workdir: string,
   timeoutMs: number,
   rootDir = resolve(import.meta.dirname, '../../..'),
+  sandboxed: boolean,
 ): Promise<{ stdout: string; stderr: string }> {
+  if (!sandboxed) {
+    return execFileAsync(argv[0], argv.slice(1), {
+      cwd: workdir,
+      env: process.env,
+      timeout: timeoutMs,
+      maxBuffer: 5 * 1024 * 1024,
+    })
+  }
+
   const repositoryRoot = resolve(import.meta.dirname, '../../..')
   const pythonRoot = existsSync(join(rootDir, 'othrys', 'src')) ? rootDir : repositoryRoot
   const pythonPath = join(pythonRoot, 'othrys', 'src')

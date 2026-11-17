@@ -30,7 +30,9 @@ program
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'run custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
-  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; workdir?: string; retries?: string }) => {
+  .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
+  .option('--dry-run', 'skip Titan execution and only run requested verification')
+  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; retries?: string }) => {
     const result = route(message)
     if (opts.json) {
       console.log(JSON.stringify({
@@ -54,6 +56,8 @@ program
         workdir,
         verifyTarget: opts.verify,
         verifyCommands: opts.verifyCommand,
+        verifyHost: opts.verifyHost,
+        dryRun: opts.dryRun,
         signal: cancellation.signal,
         maxAttempts: attemptsFromRetries(opts.retries),
       })
@@ -137,8 +141,10 @@ program
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'run custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
+  .option('--dry-run', 'skip Titan execution and only run requested verification')
   .option('--json', 'output as JSON')
-  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; workdir?: string; json?: boolean; retries?: string }) => {
+  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; json?: boolean; retries?: string }) => {
     if (opts.titan) {
       try {
         getTitan(opts.titan)
@@ -156,6 +162,8 @@ program
       titanOverride: opts.titan,
       verifyTarget: opts.verify,
       verifyCommands: opts.verifyCommand,
+      verifyHost: opts.verifyHost,
+      dryRun: opts.dryRun,
       signal: cancellation.signal,
       maxAttempts: attemptsFromRetries(opts.retries),
     })

@@ -183,8 +183,11 @@ mount-othrys/
 Runtime note: worker tools and target verification require macOS Seatbelt sandboxing.
 Linux supports builds and tests, while runtime execution waits for a Linux sandbox implementation.
 Target-project verification is opt-in; use it only in trusted workdirs. The sandbox blocks
-network access, while host read permissions remain a known hardening item. Real provider-backed
-agent runs require `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or a local `llama-server` instance
+network access, while host read permissions remain a known hardening item. `--dry-run` skips
+Titan/provider execution and therefore does not validate live model reasoning. `--verify-host`
+runs only the caller-supplied target checks outside Seatbelt, inheriting the host environment;
+use it only for trusted workdirs. Real provider-backed agent runs require `OPENAI_API_KEY` or
+`ANTHROPIC_API_KEY`, or a local `llama-server` instance
 when using the `humanizer` provider. The `humanizer` provider talks to that server's
 OpenAI-compatible API at `http://127.0.0.1:8080/v1`; set `OTHRYS_HUMANIZER_URL` to move it and
 `OTHRYS_HUMANIZER_MODEL` to name the model. The native `/completion` endpoint stays available for
@@ -206,6 +209,12 @@ the prose-rewriting `HumanizerProvider`.
 
 # Run specific validation commands on polyglot targets (Cargo, Make, npm)
 ./bin/mount-othrys ask --verify-command "cargo test -p jj-lib" --workdir <project> "fix the bug"
+
+# Validate a target without invoking a provider-backed Titan
+./bin/mount-othrys ask --dry-run --verify --workdir <project> "verify this project"
+
+# For trusted workdirs only: run host-dependent checks outside Seatbelt
+./bin/mount-othrys ask --dry-run --verify-host --verify-command "pnpm test" --workdir <project> "verify this project"
 
 # Inspect, replay, or clean durable local runs
 ./bin/mount-othrys runs list --workdir <project>
@@ -278,10 +287,13 @@ Remaining risks are:
   static checks but not equivalent worker isolation. Host-level read permissions
   also remain a hardening item.
 - End-to-end provider-backed runs depend on configured provider credentials or a
-  local `llama-server`; the local gate does not exercise live model reasoning.
-- Target verification runs caller-supplied project build, test, and lint commands
+  local `llama-server`; `--dry-run` skips live model reasoning and
+  cannot detect provider, prompt, or Titan-response regressions.
+- Default target verification runs caller-supplied project build, test, and lint commands
   inside a sandbox, but compiler and build-script behavior in complex polyglot
-  workspaces remains an integration boundary.
+  workspaces remains an integration boundary. `--verify-host` is an explicit escape
+  hatch for trusted workdirs: it runs those checks outside Seatbelt and inherits host
+  filesystem, network, credentials, and process privileges.
 - Python virtualenvs contain absolute interpreter paths. `setup.sh` now detects
   stale launchers after a checkout move and recreates the affected `.venv`, but
   external virtualenv corruption may still require manual cleanup.

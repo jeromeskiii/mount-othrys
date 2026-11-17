@@ -14,6 +14,8 @@ export interface WorkflowRunnerOptions {
   workdir?: string
   verifyTarget?: boolean
   verifyCommands?: string[]
+  verifyHost?: boolean
+  dryRun?: boolean
   session?: string
   titanOverride?: string
   correlationId?: string
@@ -128,20 +130,30 @@ export class WorkflowRunner {
         },
       }
 
-      const maxAttempts = Math.min(4, Math.max(1, Math.floor(options.maxAttempts ?? 1)))
-      const retryDelayMs = Math.min(30_000, Math.max(0, Math.floor(options.retryDelayMs ?? 250)))
       let result: Awaited<ReturnType<TitanAdapter['execute']>>
-      let attempts = 0
-      do {
-        attempts += 1
-        result = await adapter.execute(input)
-        if (result.passed || attempts >= maxAttempts || !isRetryable(result) || options.signal?.aborted) break
-        await waitForRetry(retryDelayMs, options.signal)
-      } while (!options.signal?.aborted)
+      if (options.dryRun) {
+        result = {
+          output: `dry-run: skipped ${routeResult.config.name} execution`,
+          metadata: { dryRun: true },
+          passed: true,
+          status: 'completed',
+          checks: [{ name: 'dry-run', passed: true, detail: 'Titan execution skipped by explicit request' }],
+        }
+      } else {
+        const maxAttempts = Math.min(4, Math.max(1, Math.floor(options.maxAttempts ?? 1)))
+        const retryDelayMs = Math.min(30_000, Math.max(0, Math.floor(options.retryDelayMs ?? 250)))
+        let attempts = 0
+        do {
+          attempts += 1
+          result = await adapter.execute(input)
+          if (result.passed || attempts >= maxAttempts || !isRetryable(result) || options.signal?.aborted) break
+          await waitForRetry(retryDelayMs, options.signal)
+        } while (!options.signal?.aborted)
 
-      result = {
-        ...result,
-        metadata: { ...result.metadata, attempts },
+        result = {
+          ...result,
+          metadata: { ...result.metadata, attempts },
+        }
       }
       if (options.signal?.aborted && !result.metadata.cancelled) {
         result = {
@@ -167,6 +179,7 @@ export class WorkflowRunner {
         const envChecks = await runVerifications({
           workdir: options.workdir,
           rootDir: options.rootDir,
+          sandbox: !options.verifyHost,
           ...(customCommands ? { commands: customCommands } : {}),
         })
         // Merge instead of replace: environment checks must not mask a failed

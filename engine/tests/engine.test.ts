@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -102,6 +102,30 @@ describe('ModeEngine', () => {
     expect(result.verification.passed).toBe(false)
   })
 
+  it('supports an explicit providerless dry-run without invoking the adapter', async () => {
+    let adapterCalled = false
+    const adapter: TitanAdapter = {
+      name: 'Provider-backed Talos',
+      mode: TitanMode.TALOS,
+      async execute(): Promise<TitanOutput> {
+        adapterCalled = true
+        throw new Error('provider should not be called during a dry-run')
+      },
+    }
+    const engine = new ModeEngine({
+      adapters: new Map([[TitanMode.TALOS, adapter]]),
+      rootDir: process.cwd(),
+    })
+
+    const result = await engine.run('hello', { dryRun: true })
+
+    expect(adapterCalled).toBe(false)
+    expect(result.status).toBe('completed')
+    expect(result.metadata.dryRun).toBe(true)
+    expect(result.verification).toMatchObject({ passed: true })
+    expect(result.output).toContain('dry-run')
+  })
+
   it('does not execute target verification scripts unless explicitly requested', async () => {
     const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-verify-'))
     const marker = join(workdir, 'verification-ran.txt')
@@ -137,6 +161,30 @@ describe('ModeEngine', () => {
     } else {
       await expect(readFile(marker, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     }
+  })
+
+  it('runs host target verification only when explicitly opted in', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-host-verify-'))
+    const markerName = 'mount-othrys-host-verification-marker'
+    const hostMarker = join(tmpdir(), markerName)
+    await rm(hostMarker, { force: true })
+    await writeFile(join(workdir, 'package.json'), JSON.stringify({
+      scripts: {
+        test: `node -e "require('node:fs').writeFileSync(require('node:path').join(require('node:os').tmpdir(), '${markerName}'), 'ran')"`,
+      },
+    }))
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+    const result = await engine.run('hello', {
+      workdir,
+      verifyCommands: ['npm test'],
+      verifyHost: true,
+    })
+
+    expect(result.verification.passed).toBe(true)
+    await expect(readFile(hostMarker, 'utf8')).resolves.toBe('ran')
+    await rm(hostMarker, { force: true })
   })
 
   it('keeps target verification temporary files outside the target workdir', async () => {
