@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { ModeEngine } from '../src/engine/ModeEngine'
 import { EventBus } from '../src/engine/EventBus'
 import { TitanMode, WorkflowPhase } from '../src/modes/types'
+import { workflowSucceeded } from '../src/workflow/runner'
 import type { TitanAdapter, TitanInput, TitanOutput } from '../src/adapters/types'
 import { FileRunJournal } from '../src/storage/RunJournal'
 import type { AuditTrail } from '../src/storage/AuditTrail'
@@ -123,11 +124,51 @@ describe('ModeEngine', () => {
     expect(adapterCalled).toBe(false)
     expect(result.status).toBe('completed')
     expect(result.metadata.dryRun).toBe(true)
-    expect(result.verification).toMatchObject({ passed: true })
+    expect(result.verification).toMatchObject({ passed: false })
     expect(result.verification.checks).toEqual([
-      expect.objectContaining({ name: 'dry-run', status: 'skipped', passed: true }),
+      expect.objectContaining({ name: 'dry-run', status: 'skipped', passed: false }),
     ])
+    expect(workflowSucceeded(result)).toBe(true)
     expect(result.output).toContain('dry-run')
+  })
+
+  it('does not treat a failed dry-run verification as a successful workflow', () => {
+    expect(workflowSucceeded({
+      mode: TitanMode.TALOS,
+      phase: WorkflowPhase.EXECUTE,
+      output: 'verification failed',
+      metadata: { dryRun: true },
+      status: 'failed',
+      verification: {
+        passed: false,
+        checks: [{ name: 'test', passed: false, status: 'failed', detail: 'test failed' }],
+      },
+    })).toBe(false)
+  })
+
+  it('normalizes a contradictory passing status to failed', async () => {
+    const adapter: TitanAdapter = {
+      name: 'Contradictory adapter',
+      mode: TitanMode.TALOS,
+      async execute() {
+        return {
+          output: 'done',
+          metadata: {},
+          passed: true,
+          status: 'completed',
+          checks: [{ name: 'conflict', passed: false, status: 'passed', detail: 'not passed' }],
+        }
+      },
+    }
+    const engine = new ModeEngine({
+      adapters: new Map([[TitanMode.TALOS, adapter]]),
+      rootDir: process.cwd(),
+    })
+
+    const result = await engine.run('hello')
+
+    expect(result.verification.passed).toBe(false)
+    expect(result.verification.checks[0]).toMatchObject({ status: 'failed', passed: false })
   })
 
   it('does not execute target verification scripts unless explicitly requested', async () => {

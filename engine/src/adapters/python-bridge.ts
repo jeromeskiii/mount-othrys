@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { resolve } from 'node:path'
 import { TitanConfig, TitanMode, ALLOWED_TOOLS_ENV_VAR, WRITABLE_PATHS_ENV_VAR } from '../modes/types.js'
 import { TitanInput, TitanOutput } from './types.js'
 import { CONTEXT_ENV_VAR, serializeEngineContext } from './engineContext.js'
@@ -17,6 +18,16 @@ export interface PythonBridgeOptions {
 
 /** The Python Titans that can import each other, in dependency order. */
 export const SIBLING_TITAN_DIRS = ['atlas', 'coeus', 'iapetus', 'talos', 'kronos'] as const
+const SHARED_SOURCE_DIR = resolve(import.meta.dirname, '../../../othrys/src')
+
+const INHERITED_WORKER_ENV = [
+  'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'TZ', 'VIRTUAL_ENV',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
+  'OTHRYS_PROVIDER', 'OTHRYS_HUMANIZER_URL', 'OTHRYS_HUMANIZER_MODEL', 'OPENAI_MODEL',
+  'TALOS_SESSION',
+  'OTHRYS_MAX_CPU_SEC', 'OTHRYS_MAX_FILE_BYTES', 'OTHRYS_MAX_ADDRESS_SPACE_BYTES', 'OTHRYS_MAX_PROCESSES',
+] as const
 
 function resolveVenvPath(titan: TitanConfig, rootDir: string, venvs: Record<string, string>): string {
   if (titan.pythonBinary) {
@@ -76,14 +87,10 @@ export function buildTitanInvocation(
     args.push(input.prompt)
   }
 
-  // Forward the API keys and the environment
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    ...apiKeys,
-  }
-  // Ensure ANTHROPIC_API_KEY is available if set in engine or process
-  if (apiKeys['anthropic'] || apiKeys['ANTHROPIC_API_KEY']) {
-    env.ANTHROPIC_API_KEY = apiKeys['anthropic'] ?? apiKeys['ANTHROPIC_API_KEY']
+  // Workers inherit only runtime settings they need, not arbitrary host secrets.
+  const env: NodeJS.ProcessEnv = {}
+  for (const name of INHERITED_WORKER_ENV) {
+    if (process.env[name] !== undefined) env[name] = process.env[name]
   }
   const provider = runtimeSettings.provider
   if (provider) {
@@ -101,14 +108,17 @@ export function buildTitanInvocation(
         env.OPENAI_API_KEY = providerKey
       }
     }
-    // Only the selected provider's credential travels to the worker. The
-    // environment arrives whole, so without this a hosted provider's key would
-    // also reach a local llama-server that has no use for it.
-    for (const name of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) {
-      if ((name === 'OPENAI_API_KEY' && provider !== 'openai') || (name === 'ANTHROPIC_API_KEY' && provider !== 'anthropic')) {
-        delete env[name]
-      }
-    }
+  } else {
+    // Direct adapter callers retain the Python provider default without
+    // inheriting credentials for every configured provider.
+    const selectedProvider = process.env.OTHRYS_PROVIDER ?? 'anthropic'
+    const providerKey = selectedProvider === 'openai'
+      ? apiKeys['openai'] ?? apiKeys['OPENAI_API_KEY'] ?? apiKeys['default'] ?? process.env.OPENAI_API_KEY
+      : selectedProvider === 'anthropic'
+        ? apiKeys['anthropic'] ?? apiKeys['ANTHROPIC_API_KEY'] ?? apiKeys['default'] ?? process.env.ANTHROPIC_API_KEY
+        : undefined
+    if (providerKey && selectedProvider === 'openai') env.OPENAI_API_KEY = providerKey
+    if (providerKey && selectedProvider === 'anthropic') env.ANTHROPIC_API_KEY = providerKey
   }
 
   const titanDir = titan.pythonModule ?? titan.name.toLowerCase()
@@ -121,8 +131,8 @@ export function buildTitanInvocation(
   const siblingSrc = SIBLING_TITAN_DIRS
     .map((dir) => `${rootDir}/${dir}/src`)
     .filter((path) => path !== titanSrc)
-  const existingPp = process.env.PYTHONPATH ? `:${process.env.PYTHONPATH}` : ''
-  env.PYTHONPATH = [titanSrc, othrysSrc, ...siblingSrc, existingPp].filter(Boolean).join(':')
+  env.PYTHONPATH = [titanSrc, SHARED_SOURCE_DIR, othrysSrc, ...siblingSrc].join(':')
+  env.PYTHONDONTWRITEBYTECODE = '1'
 
   // MF-1: hand the routed mode identity to the worker. `othrys.llm.BaseLLM`
   // reads this and prepends the engine directive to the Titan's own prompt.
@@ -166,6 +176,22 @@ export async function spawnPythonTitan(
     apiKeys,
     runtimeSettings,
   )
+  const timeoutMs = Math.max(1, Math.floor((runtimeSettings.timeoutSeconds ?? 600) * 1000))
+  const sandboxPython = process.env.OTHRYS_PYTHON ?? 'python3'
+  const sandboxArgs = [
+    '-m', 'othrys.sandbox_runner',
+    '--workdir', cwd,
+    '--timeout', String(Math.max(1, Math.ceil(timeoutMs / 1000))),
+    '--restrict-write-paths',
+    '--allow-network',
+  ]
+  for (const path of titan.writablePaths) sandboxArgs.push('--write-path', path)
+  for (const name of Object.keys(env)) sandboxArgs.push('--pass-env', name)
+  sandboxArgs.push('--', pythonBin, ...args)
+  const sandboxEnv = {
+    ...env,
+    PYTHONPATH: [SHARED_SOURCE_DIR, env.PYTHONPATH].filter(Boolean).join(':'),
+  }
 
   return new Promise((resolveResult) => {
     let stdout = ''
@@ -174,21 +200,21 @@ export async function spawnPythonTitan(
     let cancelled = false
     let settled = false
 
-    const proc = spawn(pythonBin, args, {
+    const proc = spawn(sandboxPython, sandboxArgs, {
       cwd,
-      env,
+      env: sandboxEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
     })
 
-    const timeoutMs = Math.max(1, Math.floor((runtimeSettings.timeoutSeconds ?? 600) * 1000))
     const timeoutHandle = setTimeout(() => {
       timedOut = true
-      proc.kill('SIGKILL')
-    }, timeoutMs)
+      killProcessTree(proc.pid, proc)
+    }, timeoutMs + 5_000)
 
     const abort = (): void => {
       cancelled = true
-      proc.kill('SIGKILL')
+      killProcessTree(proc.pid, proc)
     }
 
     const finish = (result: TitanOutput): void => {
@@ -245,7 +271,7 @@ export async function spawnPythonTitan(
         })
         return
       }
-      if (timedOut || signal === 'SIGKILL') {
+      if (timedOut || exitCode === 124 || signal === 'SIGKILL') {
         finish({
           output: `Titan timed out after ${timeoutMs / 1000}s`,
           metadata: { mode: titan.mode, exitCode: -1, timedOut: true },
@@ -258,10 +284,10 @@ export async function spawnPythonTitan(
       if (exitCode !== 0 && exitCode !== null) {
         if (exitCode === 127) {
           finish({
-            output: `Titan binary not found: ${pythonBin}`,
-            metadata: { mode: titan.mode, exitCode: 127, binary: pythonBin },
+            output: `Titan runtime or worker binary not found: ${sandboxPython} / ${pythonBin}`,
+            metadata: { mode: titan.mode, exitCode: 127, binary: sandboxPython },
             passed: false,
-            checks: [{ name: 'spawn', passed: false, detail: `Binary not found: ${pythonBin}` }],
+            checks: [{ name: 'spawn', passed: false, detail: `Runtime or worker binary not found: ${sandboxPython} / ${pythonBin}` }],
           })
           return
         }
@@ -328,6 +354,18 @@ export async function spawnPythonTitan(
       })
     })
   })
+}
+
+function killProcessTree(pid: number | undefined, proc: ReturnType<typeof spawn>): void {
+  if (process.platform !== 'win32' && pid !== undefined) {
+    try {
+      process.kill(-pid, 'SIGKILL')
+      return
+    } catch {
+      // Fall through to the direct child when the process group already exited.
+    }
+  }
+  proc.kill('SIGKILL')
 }
 
 /**

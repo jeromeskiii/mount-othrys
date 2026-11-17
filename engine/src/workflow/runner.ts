@@ -171,7 +171,10 @@ export class WorkflowRunner {
       }
       this.eventBus?.emit('phase:complete', { phase, mode: routeResult.mode, output: result.output })
 
-      let verification = { passed: result.passed, checks: result.checks }
+      let verification = {
+        passed: result.passed && result.checks.every(check => check.passed),
+        checks: result.checks,
+      }
       let targetVerificationFailed = false
       const shouldVerify = Boolean(options.verifyTarget || (options.verifyCommands && options.verifyCommands.length > 0))
       if (shouldVerify && options.workdir && !result.metadata.cancelled) {
@@ -281,10 +284,20 @@ export class WorkflowRunner {
 }
 
 function normalizeVerificationChecks(checks: VerificationCheck[]): VerificationCheck[] {
-  return checks.map(check => ({
-    ...check,
-    status: check.status ?? (check.passed ? 'passed' : 'failed'),
-  }))
+  return checks.map(check => {
+    const status = check.status === 'passed' && !check.passed
+      ? 'failed'
+      : check.status ?? (check.passed ? 'passed' : 'failed')
+    return { ...check, status, passed: check.passed && status === 'passed' }
+  })
+}
+
+/** A requested providerless dry-run succeeds as a workflow, not as verification. */
+export function workflowSucceeded(result: WorkflowResult): boolean {
+  if (result.verification.passed) return true
+  return result.metadata.dryRun === true
+    && result.status !== 'failed'
+    && result.verification.checks.every(check => check.passed || check.status === 'skipped')
 }
 
 function isRetryable(result: Awaited<ReturnType<TitanAdapter['execute']>>): boolean {

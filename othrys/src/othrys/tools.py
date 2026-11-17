@@ -57,12 +57,15 @@ def narrow_by_env(package_default: frozenset[str]) -> frozenset[str]:
     """Resolve the effective allowlist from the environment (D-3).
 
     Unset means "the package decides", which keeps a direct
-    ``python -m atlas`` invocation working as it did before. Set means the
-    engine is in control, and the value gets intersected with `package_default`.
+    ``python -m atlas`` invocation working as it did before. A present empty
+    value is an explicit grant of no tools. Intersect other set values with
+    `package_default`.
     """
     raw = os.environ.get(ALLOWED_TOOLS_ENV_VAR)
-    if raw is None or not raw.strip():
+    if raw is None:
         return package_default
+    if not raw.strip():
+        return frozenset()
     requested = frozenset(part.strip() for part in raw.split(",") if part.strip())
     unknown = requested - ALL_TOOLS
     if unknown:

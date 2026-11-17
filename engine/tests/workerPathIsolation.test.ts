@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildTitanInvocation, SIBLING_TITAN_DIRS } from '../src/adapters/python-bridge'
 import { TITAN_REGISTRY } from '../src/modes/registry'
 import type { TitanInput } from '../src/adapters/types'
@@ -56,11 +56,28 @@ describe('worker import isolation', () => {
 
   it('still forwards the key the chosen provider needs', () => {
     const invocation = buildTitanInvocation(TITAN_REGISTRY.talos, input, rootDir, {}, {
-      anthropic: 'test-key',
+      anthropic: 'fixture',
+      openai: 'not-selected',
+      custom: 'unrelated',
     }, {
       provider: 'anthropic',
     })
 
-    expect(invocation.env.ANTHROPIC_API_KEY).toBe('test-key')
+    expect(invocation.env.ANTHROPIC_API_KEY).toBe('fixture')
+    expect(invocation.env.OPENAI_API_KEY).toBeUndefined()
+    expect(invocation.env.custom).toBeUndefined()
+  })
+
+  it('does not copy unrelated parent environment variables', () => {
+    vi.stubEnv('MOUNT_TEST_MARKER', 'fixture-value')
+    try {
+      const invocation = buildTitanInvocation(TITAN_REGISTRY.talos, input, rootDir, {}, {}, {
+        provider: 'humanizer',
+      })
+
+      expect(invocation.env.MOUNT_TEST_MARKER).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

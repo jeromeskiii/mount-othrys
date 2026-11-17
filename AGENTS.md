@@ -13,7 +13,7 @@ The equivalent direct command is `bash setup.sh`.
 
 `setup.sh` installs `othrys` (shared Python library), builds `engine/`, creates a `.venv` in each Python Titan (`atlas`, `coeus`, `iapetus`, `talos`, `kronos`), and runs `npm install` for `themis` and `heracles`.
 
-System requirements: macOS, Node 22+, and Python 3.11+. Runtime sandboxed worker execution requires macOS Seatbelt; Linux supports static checks. The script returns to the repository root after setting up each Titan. Setup installs local packages (`atlas`, `othrys`) from this checkout with `--no-deps` so pip avoids the unrelated PyPI `atlas` package. `npm install` passes `--no-audit` to avoid registry stalls.
+System requirements: macOS, Node 22+, and Python 3.11+. Python Titan workers, their tool subprocesses, and target verification use macOS Seatbelt or Linux bubblewrap (`bwrap`); if the platform sandbox is unavailable, those operations fail closed. Providers require worker network access, and filesystem reads exceed the writable roots. The script returns to the repository root after setting up each Titan. Setup installs local packages (`atlas`, `othrys`) from this checkout with `--no-deps` so pip avoids the unrelated PyPI `atlas` package. `npm install` passes `--no-audit` to avoid registry stalls.
 
 ## How agents invoke it
 

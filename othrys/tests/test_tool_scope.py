@@ -17,6 +17,7 @@ from othrys.tools import (
     ALL_TOOLS,
     ALLOWED_TOOLS_ENV_VAR,
     ToolContext,
+    make_dispatcher,
     narrow_by_env,
     tool_specs,
 )
@@ -36,9 +37,26 @@ def test_unset_grant_leaves_the_package_default_untouched(
     assert narrow_by_env(ALL_TOOLS) == ALL_TOOLS
 
 
-def test_blank_grant_is_treated_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_blank_grant_explicitly_denies_all_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_grant(monkeypatch, "   ")
-    assert narrow_by_env(ALL_TOOLS) == ALL_TOOLS
+    assert narrow_by_env(ALL_TOOLS) == frozenset()
+
+
+def test_blank_grant_reaches_dispatcher_as_no_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_grant(monkeypatch, "")
+    context = ToolContext.from_env(tmp_path)
+    output, is_error = make_dispatcher(context)("write", {
+        "path": "should-not-exist.txt",
+        "content": "denied",
+    })
+
+    assert context.allowed_tools == frozenset()
+    assert tool_specs(context) == []
+    assert is_error
+    assert "tool not permitted" in output
+    assert not (tmp_path / "should-not-exist.txt").exists()
 
 
 def test_grant_narrows_the_package_default(monkeypatch: pytest.MonkeyPatch) -> None:

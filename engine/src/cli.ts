@@ -5,7 +5,7 @@ import { Command } from 'commander'
 import { TITAN_REGISTRY, UnknownTitanError, getTitan, listTitans } from './modes/registry.js'
 import { TitanMode } from './modes/types.js'
 import { route } from './router.js'
-import { WorkflowRunner } from './workflow/runner.js'
+import { WorkflowRunner, workflowSucceeded } from './workflow/runner.js'
 import { PythonTitanAdapter } from './adapters/python-adapter.js'
 import { ThemisAdapter } from './adapters/themis-adapter.js'
 import { TitanAdapter } from './adapters/types.js'
@@ -64,13 +64,13 @@ program
       cancellation.dispose()
       if (opts.json) {
         console.log(JSON.stringify(workflowResult, null, 2))
-      } else if (workflowResult.verification.passed) {
+      } else if (workflowSucceeded(workflowResult)) {
         console.log(`\n${workflowResult.output}`)
       } else {
         // Failures, including worker stderr summaries, belong on stderr (D-4).
         console.error(`\n${workflowResult.output}`)
       }
-      process.exit(workflowResult.verification.passed ? 0 : 1)
+      process.exit(workflowSucceeded(workflowResult) ? 0 : 1)
     }
   })
 
@@ -173,7 +173,7 @@ program
       console.log(JSON.stringify(result, null, 2))
     } else {
       console.log(`  Classification: ${result.mode} (${result.metadata.reason ?? 'routed'})`)
-      if (result.verification.passed) {
+      if (workflowSucceeded(result)) {
         console.log(`\n${result.output}`)
       } else {
         // Failures, including worker stderr summaries, belong on stderr (D-4).
@@ -185,7 +185,7 @@ program
       }
     }
 
-    process.exit(result.verification.passed ? 0 : 1)
+    process.exit(workflowSucceeded(result) ? 0 : 1)
   })
 
 const runsCmd = program
@@ -268,7 +268,7 @@ runsCmd
     })
     cancellation.dispose()
     console.log(opts.json ? JSON.stringify(result, null, 2) : `${result.status}: ${result.output}`)
-    process.exit(result.verification.passed ? 0 : 1)
+    process.exit(workflowSucceeded(result) ? 0 : 1)
   })
 
 runsCmd

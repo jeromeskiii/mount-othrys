@@ -128,12 +128,12 @@ workflow state". It now names the draft and the command that continues it.
 
 ## Verification remediation — status and evidence semantics
 
-The verification boundary now reports four statuses: `passed`, `failed`, `blocked`, and
-`skipped`. Legacy checks without a status remain valid and normalize to `passed` or `failed`.
-Unavailable executables and narrowly recognized missing-tool diagnostics are `blocked`, but
-blocked checks retain `passed: false`. Ordinary command failures, timeouts, policy refusals, and
-empty verification sets remain `failed`. Only an explicit providerless dry run produces a
-`skipped` check, and that check is successful only because no Titan execution was requested.
+The verification boundary reports four statuses: `passed`, `failed`, `blocked`, and `skipped`.
+Legacy checks without a status remain valid and normalize to `passed` or `failed`. Unavailable
+executables and narrowly recognized missing-tool diagnostics are `blocked`, while blocked and
+skipped checks both retain `passed: false`. Ordinary command failures, timeouts, policy refusals,
+and empty verification sets remain `failed`. An explicit providerless dry run may complete as a
+workflow, but it does not claim that Titan execution or verification passed.
 
 Default Python compilation now discovers every eligible `.py` file under the target, excluding
 only the existing tool and build directories. It no longer stops after a fixed sample. Audit
@@ -290,6 +290,12 @@ gate is no longer a no-op in any environment.
 
 ## Residual risks
 
+- Worker processes run under Seatbelt/bubblewrap with per-Titan write roots and a filtered
+  environment. Provider calls require network access, which is not endpoint-restricted; the sandbox
+  also permits broad reads beyond its protected paths. Workers can load a workdir-local `.env`.
+  Use trusted worker installations and workdirs.
+- Verification records do not yet bind checks to a target Git revision or toolchain, and the local
+  audit hash chain has no external checkpoint against a full rewrite and recomputation.
 - The root npm command surface makes setup, self-check, smoke, and boundary trials
   repeatable, but `npm run smoke` skips live provider execution when no credential
   or local Humanizer server is configured. Providerless smoke therefore cannot detect

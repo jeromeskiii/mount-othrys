@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -186,6 +186,26 @@ describe('engine context propagation (MF-1)', () => {
     )
 
     expect(invocation.env.OTHRYS_WRITABLE_PATHS).toBe('.sisyphus/')
+  })
+
+  it('confines the Python worker process to its declared write roots', async () => {
+    const script = join(sandbox, 'restricted-worker.sh')
+    const outsideScope = join(sandbox, 'outside-scope.txt')
+    const insideScope = join(sandbox, '.sisyphus', 'inside-scope.txt')
+    writeFileSync(script, [
+      '#!/bin/sh',
+      `printf blocked > '${outsideScope}' 2>/dev/null`,
+      `printf allowed > '${insideScope}'`,
+      `printf '%s' '{"output":"worker completed","passed":true}'`,
+    ].join('\n'), 'utf8')
+    chmodSync(script, 0o755)
+    const titan: TitanConfig = { ...TITAN_REGISTRY.coeus, pythonBinary: script }
+
+    const result = await spawnPythonTitan(titan, { ...routed, workdir: sandbox }, '/repo', {}, {})
+
+    expect(result.passed).toBe(true)
+    expect(existsSync(outsideScope)).toBe(false)
+    expect(existsSync(insideScope)).toBe(true)
   })
 
   it('cancels an active Python worker when its signal is aborted', async () => {

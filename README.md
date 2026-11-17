@@ -188,13 +188,15 @@ npm run setup
 the TypeScript package dependencies, and builds the engine. The direct equivalent is
 `bash setup.sh`.
 
-Runtime note: worker tools and target verification require macOS Seatbelt sandboxing.
-Linux supports builds and tests, while runtime execution waits for a Linux sandbox implementation.
-Target-project verification is opt-in; use it only in trusted workdirs. The sandbox blocks
-network access, while host read permissions remain a known hardening item. `--dry-run` skips
-Titan/provider execution and therefore does not validate live model reasoning. `--verify-host`
-runs only the caller-supplied target checks outside Seatbelt, inheriting the host environment;
-use it only for trusted workdirs. Real provider-backed agent runs require `OPENAI_API_KEY` or
+Runtime note: Python Titan workers, their tool subprocesses, and target verification use macOS
+Seatbelt or Linux bubblewrap (`bwrap`); if the platform sandbox is unavailable, those operations
+fail closed. The engine limits worker writes to each Titan's declared roots and filters inherited
+environment variables. Workers retain broad read access, may load settings from the workdir's `.env`,
+and can reach network endpoints beyond their provider.
+Use a trusted Othrys installation and workdir. `--dry-run` skips Titan/provider execution and
+therefore does not validate live model reasoning. `--verify-host` runs only the caller-supplied
+target checks outside the sandbox, inheriting the host environment; use it only for trusted workdirs.
+Real provider-backed agent runs require `OPENAI_API_KEY` or
 `ANTHROPIC_API_KEY`, or a local `llama-server` instance
 when using the `humanizer` provider. The `humanizer` provider talks to that server's
 OpenAI-compatible API at `http://127.0.0.1:8080/v1`; set `OTHRYS_HUMANIZER_URL` to move it and
@@ -244,7 +246,9 @@ in the run:
 | `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` |
 | `humanizer` | a local llama-server at `http://127.0.0.1:8080/v1` | none |
 
-Only the selected provider's credential reaches a worker. The `humanizer`
+The engine passes workers the selected provider credential and an explicit allowlist of runtime
+settings; other inherited variables stay out. The Python configuration loader may still read
+the target workdir's `.env`, so treat that file as input to a trusted worker. The `humanizer`
 provider needs no key at all, so a local model server works offline.
 
 ### Titan outcomes
@@ -295,9 +299,10 @@ two cross-language parity gates that CI runs. A boundary trial that cannot run o
 the current machine fails the gate instead of reporting a pass it did not earn.
 
 Verification checks expose one of four statuses: `passed`, `failed`, `blocked`, or
-`skipped`. A blocked check means required verification tooling was unavailable; it
-keeps `passed: false` and does not become a successful fallback. The workflow uses
-`skipped` only for an explicit providerless dry run, where no Titan execution occurs.
+`skipped`. A blocked or skipped check keeps `passed: false`; neither is evidence that
+the check succeeded. An explicit providerless dry run can still complete
+as a workflow, but its verification remains unpassed. Target verification failures
+remain unsuccessful.
 The workflow accepts legacy checks without a status and normalizes them to `passed` or
 `failed` at its boundary. Audit persistence failures emit an `audit:error`
 diagnostic without replacing the workflow result, and default Python compilation
@@ -305,9 +310,11 @@ covers every eligible `.py` file rather than a fixed sample.
 
 Remaining risks are:
 
-- Linux runtime sandboxing still depends on `bwrap`; without it, Linux supports
-  static checks but not equivalent worker isolation. Host-level read permissions
-  also remain a hardening item.
+- Worker processes need network access for provider requests, and the sandbox does not
+  restrict that access to the provider endpoint. A compromised worker could make other
+  network requests.
+- The Seatbelt/bubblewrap sandbox permits broad host reads except for its protected
+  paths. A stronger read boundary remains future hardening.
 - End-to-end provider-backed runs depend on configured provider credentials or a
   local `llama-server`; `--dry-run` skips live model reasoning and
   cannot detect provider, prompt, or Titan-response regressions.
@@ -324,6 +331,10 @@ Remaining risks are:
   prove live model execution.
 - Target runs write durable evidence to `<workdir>/.sisyphus/`. Treat these run
   journals and audit records as expected harness files when reviewing target changes.
+- Verification journals do not yet bind checks to the target Git revision and toolchain;
+  use them as local run history, not portable proof for a specific revision.
+- The local hash-chained audit trail detects ordinary edits and truncation, but has no
+  independent external checkpoint against a full rewrite and recomputation of the chain.
 - The Stop-Slop gate reads extracted engine and package prose rather than every
   source file. Package READMEs and `.toml` metadata remain outside the gate. The
   repository pins its rulebook under `vendor/stop-slop`, so upstream refreshes

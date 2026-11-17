@@ -19,8 +19,8 @@ describe('verification status contract', () => {
       checks: [{ name: 'make-check', passed: false, status: 'blocked', detail: 'missing bazel' }],
     }).checks[0]?.status).toBe('blocked')
     expect(validateVerificationResult({
-      passed: true,
-      checks: [{ name: 'dry-run', passed: true, status: 'skipped', detail: 'not invoked' }],
+      passed: false,
+      checks: [{ name: 'dry-run', passed: false, status: 'skipped', detail: 'not invoked' }],
     }).checks[0]?.status).toBe('skipped')
   })
 })
