@@ -137,11 +137,13 @@ workflow, but it does not claim that Titan execution or verification passed.
 
 Target verification results now carry optional provenance: canonical workdir, Git HEAD or an
 explicit unavailable reason, clean/dirty worktree state, UTC capture time, recognized tool versions,
-SHA-256 hashes for recognized root-level lockfiles, and each requested command with its guarded argv
+SHA-256 hashes for recognized lockfiles, and each requested command with its guarded argv
 (or a null argv when policy refuses it). The field remains optional so older journal records
-continue to validate. The record omits changed paths and file contents; nested workspace lockfiles
-are not included, and tool versions cover known top-level commands and paired runtimes rather than
-every nested dependency.
+continue to validate. The record omits changed paths and file contents. The lockfile scan covers
+the target root and workspace directories up to three levels deep, skips vendored and build trees,
+and refuses a path that resolves outside the target root; lockfiles below that depth are not
+included, and tool versions cover known top-level commands and paired runtimes rather than every
+nested dependency.
 
 Default Python compilation now discovers every eligible `.py` file under the target, excluding
 only the existing tool and build directories. It no longer stops after a fixed sample. Audit

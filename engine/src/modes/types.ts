@@ -148,6 +148,7 @@ export interface VerificationToolchainProvenance {
 }
 
 export type VerificationLockfileProvenance =
+  /** `name` holds the target-relative path of the lockfile. */
   | { name: string; status: 'captured'; sha256: string; sizeBytes: number }
   | { name: string; status: 'absent' }
   | { name: string; status: 'unavailable'; reason: string }

@@ -25,6 +25,16 @@ const LOCKFILE_NAMES = [
   'mix.lock', 'npm-shrinkwrap.json', 'package-lock.json', 'Pipfile.lock', 'pnpm-lock.yaml',
   'poetry.lock', 'pubspec.lock', 'uv.lock', 'yarn.lock', 'flake.lock',
 ] as const
+const LOCKFILE_NAME_SET = new Set<string>(LOCKFILE_NAMES)
+/** Scan nested directories below the target root for workspace lockfiles. */
+const LOCKFILE_SCAN_MAX_DEPTH = 3
+const LOCKFILE_MAX_FILE_BYTES = 32 * 1024 * 1024
+const LOCKFILE_TOTAL_BUDGET_BYTES = 64 * 1024 * 1024
+const LOCKFILE_SKIPPED_DIRECTORIES = new Set([
+  '.git', '.hg', '.svn', '.tox', '.venv', '.mypy_cache', '.pytest_cache', '.ruff_cache',
+  '.next', '.nuxt', '.output', 'node_modules', 'venv', 'site-packages', 'dist', 'build',
+  'target', 'vendor', 'out', 'coverage', '__pycache__',
+])
 const TOOL_VERSION_PROBES: Record<string, string[][]> = {
   cargo: [['cargo', '--version'], ['rustc', '--version']],
   git: [['git', '--version']],
@@ -207,43 +217,131 @@ async function captureWorkingTree(workdir: string): Promise<VerificationWorkingT
 }
 
 async function captureLockfiles(workdir: string): Promise<VerificationLockfileProvenance[]> {
-  return Promise.all(LOCKFILE_NAMES.map(async name => {
-    const path = join(workdir, name)
-    try {
-      const metadata = await lstat(path)
-      if (!metadata.isFile() && !metadata.isSymbolicLink()) {
-        return { name, status: 'unavailable' as const, reason: 'not a regular file' }
-      }
+  const entries: VerificationLockfileProvenance[] = []
+  let remainingBytes = LOCKFILE_TOTAL_BUDGET_BYTES
 
-      const canonicalPath = await realpath(path)
-      const relativePath = relative(workdir, canonicalPath)
-      if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
-        return { name, status: 'unavailable' as const, reason: 'resolved path escapes workdir' }
-      }
+  for (const name of LOCKFILE_NAMES) {
+    const captured = await captureLockfile(workdir, join(workdir, name), name, remainingBytes)
+    remainingBytes -= captured.sizeBytes
+    entries.push(captured.entry)
+  }
 
-      const file = await open(canonicalPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-      try {
-        const fileMetadata = await file.stat()
-        if (!fileMetadata.isFile()) {
-          return { name, status: 'unavailable' as const, reason: 'not a regular file' }
+  for (const candidate of await discoverWorkspaceLockfiles(workdir)) {
+    const captured = await captureLockfile(workdir, candidate.path, candidate.relativePath, remainingBytes)
+    remainingBytes -= captured.sizeBytes
+    entries.push(captured.entry)
+  }
+
+  return entries
+}
+
+interface LockfileCandidate {
+  path: string
+  relativePath: string
+}
+
+/**
+ * Find lockfiles in nested workspace directories.
+ *
+ * The scan walks a fixed number of directory levels, skips vendored and build
+ * directories, and never follows a symbolic link that leaves the target root.
+ */
+async function discoverWorkspaceLockfiles(workdir: string): Promise<LockfileCandidate[]> {
+  const found: LockfileCandidate[] = []
+  let level = [{ directory: workdir, depth: 0 }]
+
+  while (level.length > 0) {
+    const next: typeof level = []
+    for (const { directory, depth } of level) {
+      const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
+      for (const entry of [...entries].sort((a, b) => a.name.localeCompare(b.name))) {
+        if (entry.isSymbolicLink()) continue
+        const path = join(directory, entry.name)
+        if (entry.isDirectory()) {
+          if (depth + 1 > LOCKFILE_SCAN_MAX_DEPTH) continue
+          if (LOCKFILE_SKIPPED_DIRECTORIES.has(entry.name)) continue
+          const canonical = await realpath(path).catch(() => null)
+          if (!canonical || !isInside(workdir, canonical)) continue
+          next.push({ directory: path, depth: depth + 1 })
+          continue
         }
-        const hash = createHash('sha256')
-        let sizeBytes = 0
-        for await (const chunk of file.createReadStream({ autoClose: false })) {
-          hash.update(chunk)
-          sizeBytes += chunk.length
+        if (entry.isFile() && depth > 0 && LOCKFILE_NAME_SET.has(entry.name)) {
+          found.push({ path, relativePath: toTargetPath(workdir, path) })
         }
-        return { name, status: 'captured' as const, sha256: hash.digest('hex'), sizeBytes }
-      } finally {
-        await file.close()
       }
-    } catch (error: unknown) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (code === 'ENOENT') return { name, status: 'absent' as const }
-      const detail = error instanceof Error ? error.message : String(error)
-      return { name, status: 'unavailable' as const, reason: detail.slice(0, 300) }
     }
-  }))
+    level = next
+  }
+
+  return found
+}
+
+async function captureLockfile(
+  workdir: string,
+  path: string,
+  relativePath: string,
+  remainingBytes: number,
+): Promise<{ entry: VerificationLockfileProvenance; sizeBytes: number }> {
+  try {
+    const metadata = await lstat(path)
+    if (!metadata.isFile() && !metadata.isSymbolicLink()) {
+      return { entry: { name: relativePath, status: 'unavailable', reason: 'not a regular file' }, sizeBytes: 0 }
+    }
+
+    const canonicalPath = await realpath(path)
+    if (!isInside(workdir, canonicalPath)) {
+      return { entry: { name: relativePath, status: 'unavailable', reason: 'resolved path escapes workdir' }, sizeBytes: 0 }
+    }
+
+    const file = await open(canonicalPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    try {
+      const fileMetadata = await file.stat()
+      if (!fileMetadata.isFile()) {
+        return { entry: { name: relativePath, status: 'unavailable', reason: 'not a regular file' }, sizeBytes: 0 }
+      }
+      if (fileMetadata.size > LOCKFILE_MAX_FILE_BYTES) {
+        return {
+          entry: { name: relativePath, status: 'unavailable', reason: 'lockfile exceeds the capture size limit' },
+          sizeBytes: 0,
+        }
+      }
+      if (fileMetadata.size > remainingBytes) {
+        return {
+          entry: { name: relativePath, status: 'unavailable', reason: 'lockfile exceeds the remaining capture budget' },
+          sizeBytes: 0,
+        }
+      }
+      const hash = createHash('sha256')
+      let sizeBytes = 0
+      for await (const chunk of file.createReadStream({ autoClose: false })) {
+        hash.update(chunk)
+        sizeBytes += chunk.length
+      }
+      return {
+        entry: { name: relativePath, status: 'captured', sha256: hash.digest('hex'), sizeBytes },
+        sizeBytes,
+      }
+    } finally {
+      await file.close()
+    }
+  } catch (error: unknown) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') return { entry: { name: relativePath, status: 'absent' }, sizeBytes: 0 }
+    const detail = error instanceof Error ? error.message : String(error)
+    return { entry: { name: relativePath, status: 'unavailable', reason: detail.slice(0, 300) }, sizeBytes: 0 }
+  }
+}
+
+function isInside(root: string, candidate: string): boolean {
+  const relativePath = relative(root, candidate)
+  return relativePath !== ''
+    && relativePath !== '..'
+    && !relativePath.startsWith(`..${sep}`)
+    && !isAbsolute(relativePath)
+}
+
+function toTargetPath(root: string, path: string): string {
+  return relative(root, path).split(sep).join('/')
 }
 
 async function captureToolchainVersions(

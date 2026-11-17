@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -187,6 +187,53 @@ describe('verification provenance', () => {
     } finally {
       await rm(workdir, { recursive: true, force: true })
       await rm(outside, { force: true })
+    }
+  })
+
+  it('hashes workspace lockfiles in nested directories and skips vendored trees', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-lockfile-workspace-'))
+    try {
+      await mkdir(join(workdir, 'packages', 'app'), { recursive: true })
+      await mkdir(join(workdir, 'node_modules', 'vendor'), { recursive: true })
+      await mkdir(join(workdir, 'a', 'b', 'c', 'd'), { recursive: true })
+      const workspaceLockfile = '{"name":"app"}\n'
+      await writeFile(join(workdir, 'packages', 'app', 'pnpm-lock.yaml'), workspaceLockfile)
+      await writeFile(join(workdir, 'node_modules', 'vendor', 'package-lock.json'), '{"vendored":true}\n')
+      await writeFile(join(workdir, 'a', 'b', 'c', 'd', 'Cargo.lock'), '[[package]]\n')
+
+      const result = await runVerifications({ workdir, sandbox: false, commands: [] })
+      const lockfiles = result.provenance?.lockfiles ?? []
+
+      expect(lockfiles).toContainEqual({
+        name: 'packages/app/pnpm-lock.yaml',
+        status: 'captured',
+        sha256: createHash('sha256').update(workspaceLockfile).digest('hex'),
+        sizeBytes: Buffer.byteLength(workspaceLockfile),
+      })
+      expect(lockfiles.map(entry => entry.name)).not.toContain('node_modules/vendor/package-lock.json')
+      expect(lockfiles.map(entry => entry.name)).not.toContain('a/b/c/d/Cargo.lock')
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
+
+  it('skips a workspace directory whose symlink leaves the target root', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-lockfile-linked-dir-'))
+    const outside = await mkdtemp(join(tmpdir(), 'mount-othrys-lockfile-outside-dir-'))
+    try {
+      await writeFile(join(outside, 'package-lock.json'), '{"outside":true}\n')
+      await symlink(outside, join(workdir, 'linked'))
+      await mkdir(join(workdir, 'real'), { recursive: true })
+      await writeFile(join(workdir, 'real', 'poetry.lock'), '[[package]]\n')
+
+      const result = await runVerifications({ workdir, sandbox: false, commands: [] })
+      const names = (result.provenance?.lockfiles ?? []).map(entry => entry.name)
+
+      expect(names).toContain('real/poetry.lock')
+      expect(names).not.toContain('linked/package-lock.json')
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+      await rm(outside, { recursive: true, force: true })
     }
   })
 })
