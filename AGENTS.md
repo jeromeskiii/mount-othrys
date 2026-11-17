@@ -5,9 +5,11 @@ Unified Titan router. The TypeScript engine classifies incoming requests and dis
 ## Setup (run from this repo)
 
 ```bash
-cd /Users/ohmskiii/mount-othrys
-bash setup.sh
+cd /path/to/mount-othrys
+npm run setup
 ```
+
+The equivalent direct command is `bash setup.sh`.
 
 `setup.sh` installs `othrys` (shared Python library), builds `engine/`, creates a `.venv` in each Python Titan (`atlas`, `coeus`, `iapetus`, `talos`, `kronos`), and runs `npm install` for `themis` and `heracles`.
 
@@ -51,7 +53,11 @@ Never commit keys. Never log tokens.
 ## Tests
 
 ```bash
-cd engine && npm test
+npm run selfcheck
+npm run smoke
+npm run trials
+# Full local gate:
+bash check-all.sh
 # per Titan, with its venv:
 #   .venv/bin/python -m pytest
 ```

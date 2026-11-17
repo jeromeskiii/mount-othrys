@@ -1,0 +1,13 @@
+{
+  "name": "mount-othrys",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mount Othrys repository command surface",
+  "scripts": {
+    "setup": "bash setup.sh",
+    "build": "make build",
+    "selfcheck": "bash scripts/selfcheck.sh",
+    "smoke": "bash scripts/smoke.sh",
+    "trials": "npm run trials --prefix engine"
+  }
+}

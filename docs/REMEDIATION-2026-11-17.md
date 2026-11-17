@@ -290,6 +290,13 @@ gate is no longer a no-op in any environment.
 
 ## Residual risks
 
+- The root npm command surface makes setup, self-check, smoke, and boundary trials
+  repeatable, but `npm run smoke` skips live provider execution when no credential
+  or local Humanizer server is configured. Providerless smoke therefore cannot detect
+  provider, prompt, or Titan-response regressions.
+- Runs against a target project intentionally create durable evidence under
+  `<workdir>/.sisyphus/` (`runs/` and `audit.jsonl`); this is expected harness state,
+  not a claim that the target itself was left byte-for-byte unchanged.
 - The Stop-Slop gate now reaches the engine's prose and the Python packages'
   prose through extractors, and runs in CI against the linter pinned under
   `vendor/stop-slop`. The package READMEs and the `.toml` metadata stay

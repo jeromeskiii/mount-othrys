@@ -157,9 +157,12 @@ golden corpus re-runs against the Python matcher in `othrys/tests/test_routing.p
 ```
 mount-othrys/
 ├── README.md              # Unified Othrys Doctrine & Guide
+├── package.json            # Root setup and verification commands
 ├── Makefile               # Unified build & verification targets
 ├── check-all.sh           # End-to-end verification script
 ├── setup.sh               # Unified environment setup
+├── scripts/selfcheck.sh   # Fast local artifact and routing check
+├── scripts/smoke.sh       # Routing and optional live-provider smoke test
 ├── bin/mount-othrys       # Unified CLI entrypoint
 ├── othrys/                # Shared Python library (LLM, tools, config, CLI helpers)
 ├── engine/                # TypeScript Mode Engine + Router
@@ -177,8 +180,13 @@ mount-othrys/
 
 ### Setup
 ```bash
-./setup.sh
+npm install
+npm run setup
 ```
+
+`npm run setup` installs the shared Python package and Titan environments, installs
+the TypeScript package dependencies, and builds the engine. The direct equivalent is
+`bash setup.sh`.
 
 Runtime note: worker tools and target verification require macOS Seatbelt sandboxing.
 Linux supports builds and tests, while runtime execution waits for a Linux sandbox implementation.
@@ -254,7 +262,12 @@ continues it.
 
 ### Quality Assurance & Testing
 ```bash
-# Run all tests and type checks across all 9 packages
+# Fast local checks and the boundary trials
+npm run selfcheck
+npm run smoke
+npm run trials
+
+# Run all tests and type checks across all packages
 make check
 
 # Or directly run the verification script
@@ -306,6 +319,11 @@ Remaining risks are:
 - Python virtualenvs contain absolute interpreter paths. `setup.sh` now detects
   stale launchers after a checkout move and recreates the affected `.venv`, but
   external virtualenv corruption may still require manual cleanup.
+- `npm run smoke` always checks local routing. Without a provider credential or local
+  Humanizer server, the command skips the live provider check. This pass does not
+  prove live model execution.
+- Target runs write durable evidence to `<workdir>/.sisyphus/`. Treat these run
+  journals and audit records as expected harness files when reviewing target changes.
 - The Stop-Slop gate reads extracted engine and package prose rather than every
   source file. Package READMEs and `.toml` metadata remain outside the gate. The
   repository pins its rulebook under `vendor/stop-slop`, so upstream refreshes
