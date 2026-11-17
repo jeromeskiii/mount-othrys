@@ -33,6 +33,8 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck disable=SC1091
+source "$ROOT_DIR/scripts/ensure-python-venv.sh"
 
 setup_node() {
     local dir=$1
@@ -85,7 +87,7 @@ setup_python() {
     local dir=$1
     echo -e "${GREEN}Configuring Python in ${dir}...${NC}"
     cd "$ROOT_DIR/$dir"
-    python3 -m venv .venv
+    ensure_python_venv .venv
     # shellcheck disable=SC1091
     source .venv/bin/activate
     pip install --upgrade pip -q

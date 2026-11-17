@@ -260,8 +260,9 @@ provider verification,
 declared policy parity against the
 enforced boundary, polyglot target verification across Node, Python, Cargo, and Make
 workspaces, cross-IDE domain skill discovery across .agents and .claude formats,
-security posture verification via Jarvis-05, and adversarial boundary trials
-(Seatbelt escape, tool guard rejection, audit tampering, and resource ceilings).
+security posture verification via Jarvis-05, stale Python virtualenv launcher recovery,
+and adversarial boundary trials (Seatbelt escape, tool guard rejection, audit tampering,
+and resource ceilings).
 Atlas verification is fail-closed: missing or failing verification evidence halts
 execution. The verifier creates scratch space outside the target workdir and
 grants that directory as an explicit sandbox write root, so target-project Git
@@ -281,9 +282,9 @@ Remaining risks are:
 - Target verification runs caller-supplied project build, test, and lint commands
   inside a sandbox, but compiler and build-script behavior in complex polyglot
   workspaces remains an integration boundary.
-- Python virtualenvs contain absolute interpreter paths. Moving a checkout with
-  existing `.venv` directories can leave stale launchers; recreate those
-  environments before running `setup.sh`.
+- Python virtualenvs contain absolute interpreter paths. `setup.sh` now detects
+  stale launchers after a checkout move and recreates the affected `.venv`, but
+  external virtualenv corruption may still require manual cleanup.
 - The Stop-Slop gate reads extracted engine and package prose rather than every
   source file. Package READMEs and `.toml` metadata remain outside the gate. The
   repository pins its rulebook under `vendor/stop-slop`, so upstream refreshes
@@ -309,12 +310,13 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 
 ### 2026-11-17 validation
 
-Full Mount Othrys gate: **PASS** (12/12 steps, exit 0).
+Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 
 - TypeScript builds and strict type checks: **PASS** (engine, themis, heracles).
 - TypeScript tests: **PASS** (141 engine, 15 Themis, 10 Heracles).
 - Python type checks: **PASS** (58 files aggregate; 6 packages strict, `othrys` included).
 - Python tests: **PASS** (175).
+- Python virtualenv launcher recovery: **PASS** (stale `pip` launcher recreated).
 - Cross-language command-policy parity: **PASS** (26 cases).
 - Cross-language routing parity: **PASS** (7 entries, 23 golden examples).
 - Declared policy against the enforced boundary: **PASS** (169 lines).
@@ -324,6 +326,9 @@ Full Mount Othrys gate: **PASS** (12/12 steps, exit 0).
 - Boundary trials: **PASS** (5 probes, 18 checks, 0 skipped).
 - Atlas target verification against a local BenchCAD checkout: **PASS** (source
   compilation, offline pytest, and Ruff; no source files changed).
+- Coeus target verification against a local BenchCAD checkout: **PASS** (source
+  compilation, offline pytest, and Ruff; Coeus remained in its documented inquiry
+  intermediate state).
 
 Runtime, against a live provider and a live sandbox:
 
