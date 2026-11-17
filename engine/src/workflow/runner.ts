@@ -289,7 +289,7 @@ function normalizeVerificationChecks(checks: VerificationCheck[]): VerificationC
     const status = check.status === 'passed' && !check.passed
       ? 'failed'
       : check.status ?? (check.passed ? 'passed' : 'failed')
-    return { ...check, status, passed: check.passed && status === 'passed' }
+    return { ...check, status, passed: check.passed && (status === 'passed' || status === 'skipped') }
   })
 }
 

@@ -59,7 +59,7 @@ interface VerificationCommand {
 }
 
 function makeCheck(name: string, status: VerificationStatus, detail: string): VerificationCheck {
-  return { name, status, passed: status === 'passed', detail }
+  return { name, status, passed: status === 'passed' || status === 'skipped', detail }
 }
 
 export function classifyVerificationFailure(

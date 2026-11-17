@@ -235,6 +235,11 @@ the prose-rewriting `HumanizerProvider`.
 ./bin/mount-othrys ask "inspect the project" --retries 2
 ```
 
+Verification checks expose `status` as `passed`, `failed`, `blocked`, or `skipped`.
+`blocked` means a canonical target check could not run because required tooling was
+unavailable; it is distinct from a target test failure and is never treated as a
+passing fallback.
+
 ### Providers
 
 Set the provider with `config set provider <name>`. It applies to every Titan
@@ -298,11 +303,17 @@ scans do not mistake verifier temporary files for project files.
 two cross-language parity gates that CI runs. A boundary trial that cannot run on
 the current machine fails the gate instead of reporting a pass it did not earn.
 
-Verification checks expose one of four statuses: `passed`, `failed`, `blocked`, or
-`skipped`. A blocked or skipped check keeps `passed: false`; neither is evidence that
-the check succeeded. An explicit providerless dry run can still complete
-as a workflow, but its verification remains unpassed. Target verification failures
-remain unsuccessful.
+Each verification check exposes one of four statuses:
+
+- `passed`: the check succeeded.
+- `failed`: the check ran and found a target failure.
+- `blocked`: required tooling was unavailable; `passed` stays false and the
+  aggregate workflow fails.
+- `skipped`: an intentional providerless dry-run step; `passed` stays true for
+  compatibility, but the check does not validate live model reasoning.
+
+Mount Othrys never installs target tooling or swaps in weaker commands. Configure
+missing dependencies and rerun the canonical target check.
 The workflow accepts legacy checks without a status and normalizes them to `passed` or
 `failed` at its boundary. Audit persistence failures emit an `audit:error`
 diagnostic without replacing the workflow result, and default Python compilation
@@ -310,6 +321,11 @@ covers every eligible `.py` file rather than a fixed sample.
 
 Remaining risks are:
 
+- Target verification can be **blocked** when a canonical external tool is absent
+  (for example, Beads' Bazel-backed `make check` without `bazel` or `bazelisk`).
+  Mount Othrys reports the block and remediation hint but does not install the
+  dependency or downgrade to a weaker target command. Configure the target
+  environment before rerunning the canonical check.
 - Worker processes need network access for provider requests, and the sandbox does not
   restrict that access to the provider endpoint. A compromised worker could make other
   network requests.

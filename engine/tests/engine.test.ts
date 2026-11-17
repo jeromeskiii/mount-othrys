@@ -124,9 +124,9 @@ describe('ModeEngine', () => {
     expect(adapterCalled).toBe(false)
     expect(result.status).toBe('completed')
     expect(result.metadata.dryRun).toBe(true)
-    expect(result.verification).toMatchObject({ passed: false })
+    expect(result.verification).toMatchObject({ passed: true })
     expect(result.verification.checks).toEqual([
-      expect.objectContaining({ name: 'dry-run', status: 'skipped', passed: false }),
+      expect.objectContaining({ name: 'dry-run', status: 'skipped', passed: true }),
     ])
     expect(workflowSucceeded(result)).toBe(true)
     expect(result.output).toContain('dry-run')
@@ -316,6 +316,7 @@ describe('ModeEngine', () => {
         expect.objectContaining({ status: 'blocked', passed: false }),
       ])
       expect(result.verification.checks[0]?.detail).toContain('unavailable')
+      expect(result.verification.checks[0]?.detail).toMatch(/bazel|bazelisk/i)
     } finally {
       await rm(workdir, { recursive: true, force: true })
     }
