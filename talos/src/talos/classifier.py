@@ -55,7 +55,7 @@ def classify(message: str) -> tuple[RequestType, str]:
     }
 
     if all(c == 0 for c in counts.values()):
-        return RequestType.OPEN_ENDED, "No specific signals — defaulting to open-ended"
+        return RequestType.OPEN_ENDED, "No specific signals: defaulting to open-ended"
 
     best = max(counts, key=lambda k: counts[k])
 

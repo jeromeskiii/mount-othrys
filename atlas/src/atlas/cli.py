@@ -284,7 +284,7 @@ def cmd_design(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(prog="atlas", description="Atlas — sequential orchestrator for Coeus plans")
+    p = argparse.ArgumentParser(prog="atlas", description="Atlas: sequential orchestrator for Coeus plans")
     p.add_argument("--version", action="version", version=f"atlas {__version__}")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("--root", default=".", help="project root containing .sisyphus/ (default: cwd)")
@@ -304,7 +304,7 @@ def main() -> None:
     s.add_argument("name")
     s.set_defaults(func=cmd_step)
 
-    s = sub.add_parser("run", help="run all tasks sequentially until done or blocked")
+    s = sub.add_parser("run", help="run all tasks one by one until done or blocked")
     s.add_argument("name")
     s.add_argument("--max-steps", type=int, default=50)
     s.set_defaults(func=cmd_run)

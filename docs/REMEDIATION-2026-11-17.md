@@ -197,11 +197,46 @@ error and the worker's empty-output detail. Neither assertion was weakened.
 
 ---
 
+## F-4 — The Stop-Slop gate now reaches the Python packages
+
+The Python side had the same blind spot as the engine, with the same cause:
+`finally` is a keyword that a prose linter reads as an adverb, and a list of
+trigger phrases reads as a staccato sentence.
+
+**The change.** `scripts/lint-python-prose.py` renders each Python source file
+as prose. It uses `tokenize`, so the quoting rules come from the language
+itself rather than from a regex. Comments, docstrings and string literals
+become prose; everything else becomes a blank line; the line count stays the
+same, so a finding points at the exact source line.
+
+Two rules keep it honest. A line that holds several prose fragments is a
+collection rather than a sentence, so the trigger-phrase lists in
+`talos/classifier.py` do not read as prose the author never wrote. A line that
+holds one prose literal beside some tokens still reads as the sentence it is,
+so `description="..."` next to `prog="atlas"` stays covered.
+
+**The change to the writing.** Thirty-seven violations, all real prose, fixed
+across nineteen files: the CLI descriptions and the Kronos registry's Titan
+descriptions lost their em dashes, and the docstrings lost their adverbs and
+passive constructions. The package metadata in the six `pyproject.toml` files
+was aligned with the CLI descriptions it mirrors.
+
+**Evidence.** Injecting an em dash into a Python comment makes the gate fail
+with the exact source line:
+
+```
+othrys/src/othrys/config.py:6:19: [em-dash] em dash: the default model — used everywhere
+```
+
+**Regression tests:** `othrys/tests/test_python_prose_extraction.py`.
+
+---
+
 ## Residual risks
 
-- The Stop-Slop gate now reaches the engine's prose through an extractor. The
-  Python packages outside the four prompt modules, the Kronos registry's Titan
-  descriptions among them, stay outside the gate.
+- The Stop-Slop gate now reaches the engine's prose and the Python packages'
+  prose through extractors. The package READMEs and the `.toml` metadata stay
+  outside the gate.
 - The Python command guard implements no blocked-pattern list, so the parity fixture covers only
   the cases it lists.
 - The Linux bubblewrap path is covered by the trial runner's availability check and by the CI

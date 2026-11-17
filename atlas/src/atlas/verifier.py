@@ -165,7 +165,7 @@ def adjudicate(llm: AtlasLLM, task: Task, results: list[Verification]) -> Verify
     if not results:
         return VerifyResult(
             verdict="INCONCLUSIVE",
-            reason="No verification evidence was produced for this task.",
+            reason="The task produced no verification evidence.",
             next_step="Add and run at least one verification before marking the task complete.",
             raw="(no verification evidence)",
             all_passed=False,

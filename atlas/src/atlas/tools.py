@@ -10,8 +10,8 @@ _ATLAS_TOOLS = frozenset({"read", "list_dir"})
 def atlas_context(ctx: ToolContext) -> ToolContext:
     """Atlas's own tool context, narrowed by the engine's grant (D-3).
 
-    Atlas is read-only by design, so the result is intersected with
-    `_ATLAS_TOOLS` regardless of what the environment asked for.
+    Atlas stays read-only by design, so the result meets `_ATLAS_TOOLS` whatever
+    the environment asked for.
     """
     return ToolContext(
         workdir=ctx.workdir,

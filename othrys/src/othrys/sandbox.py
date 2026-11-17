@@ -83,8 +83,8 @@ def apply_resource_limits(limits: ResourceLimits) -> None:
     """Apply the ceilings to this process, which becomes the sandboxed child.
 
     The ceilings are best-effort: a platform without `resource` still runs, it
-    just runs without them. Every ceiling is opt-in, so an unset limit leaves
-    the corresponding resource untouched.
+    runs without them. Every ceiling is opt-in, so an unset limit leaves the
+    corresponding resource untouched.
     """
     try:
         import resource
@@ -120,11 +120,11 @@ def run_isolated(
 ) -> subprocess.CompletedProcess[str]:
     """Run a command under OS-level isolation.
 
-    `allow_network` exists for the one case that genuinely needs egress: a
-    Titan worker that is itself dispatched to another Titan has to reach the
-    model provider. Every other boundary — filesystem writes, the executable
-    allowlist, the resource ceilings — is unchanged. It defaults to False, so
-    the verifier and the tool-level `bash` calls keep denying the network.
+    `allow_network` exists for the one case that needs egress: a Titan worker
+    that a Titan dispatched has to reach the model provider. Every other
+    boundary stays in force, the filesystem writes, the executable allowlist and
+    the resource ceilings. It defaults to False, so the verifier and the
+    tool-level `bash` calls keep denying the network.
     """
     if sys.platform == "linux":
         return _run_bwrap_isolated(

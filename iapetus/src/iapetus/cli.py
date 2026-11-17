@@ -294,7 +294,7 @@ def cmd_execute(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(prog="iapetus", description="Iapetus — Risk Analysis Titan from the Mount Othrys system")
+    p = argparse.ArgumentParser(prog="iapetus", description="Iapetus: Risk Analysis Titan from the Mount Othrys system")
     p.add_argument("--version", action="version", version=f"iapetus {__version__}")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("--root", default=".", help="project root")

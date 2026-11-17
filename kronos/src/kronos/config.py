@@ -76,7 +76,7 @@ def save_config(config: KronosConfig, path: Path | None = None) -> None:
         "timeout": config.timeout,
         "workdir": config.workdir,
     }
-    # API key is never persisted to disk — load from environment only.
+    # The API key never reaches the disk. Load it from the environment.
     if config.titan_overrides:
         data["titan_overrides"] = config.titan_overrides
     lock_path = config_path.with_name(f"{config_path.name}.lock")

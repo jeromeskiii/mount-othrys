@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "coeus"
 version = "0.1.0"
-description = "Coeus — Strategic Planning Consultant CLI. Interview-first planning with Metis review and Momus validation."
+description = "Coeus: Strategic Planning Consultant CLI. Interview-first planning with Metis review and Momus validation."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

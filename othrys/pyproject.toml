@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "othrys"
 version = "0.1.0"
-description = "Shared Mount Othrys core library — config, LLM client, tools, CLI helpers"
+description = "Shared Mount Othrys core library: config, LLM client, tools, CLI helpers"
 requires-python = ">=3.10"
 dependencies = [
     "anthropic>=0.97",

@@ -35,9 +35,9 @@ _MIN_THINKING_BUDGET = 1024
 
 # The OpenAI chat models this project targets (gpt-4o-mini and peers) reject a
 # request whose completion budget exceeds 16384 tokens with HTTP 400. The cap
-# has to be applied to the value that actually reaches the API, not only to the
-# stored config: a caller may pass its own `max_tokens`, and that argument must
-# not be able to raise the ceiling.
+# has to cover the value that reaches the API, not only the stored config: a
+# caller may pass its own `max_tokens`, and that argument must not raise the
+# ceiling.
 OPENAI_MAX_OUTPUT_TOKENS = 16_000
 
 # Local llama-server used by the `humanizer` provider. llama.cpp serves an
@@ -65,10 +65,10 @@ def _model_version(model: str) -> tuple[int, int] | None:
 
 class BaseLLM:
     def __init__(self, config: LLMConfig | None = None, timeout: int = DEFAULT_TIMEOUT) -> None:
-        # MF-1: every Python Titan builds its client here, so this is the single
-        # place the engine's context envelope is honoured. A Titan invoked
-        # directly from a shell receives no envelope, leaving its own defaults
-        # and prompts exactly as they were before.
+        # MF-1: every Python Titan builds its client here, so this is the one place
+        # the engine's context envelope takes effect. A Titan invoked straight
+        # from a shell receives no envelope, and keeps its own defaults and
+        # prompts as they were before.
         self.context = load_context()
         self.config = self.context.apply_to(config or LLMConfig())
         load_env()
@@ -77,8 +77,8 @@ class BaseLLM:
             raise RuntimeError(f"Unsupported LLM provider: {self.provider_name}")
         if self.provider_name == "humanizer":
             # A local llama-server. It speaks the OpenAI-compatible API, so the
-            # same client and the same agent loop are reused; only the endpoint
-            # and the model id change, and no API key is involved.
+            # same client and the same agent loop take it on; only the endpoint
+            # and the model id change, and no API key comes into it.
             base_url = os.environ.get(HUMANIZER_URL_ENV_VAR, HUMANIZER_DEFAULT_URL).rstrip("/") + "/v1"
             model = os.environ.get(HUMANIZER_MODEL_ENV_VAR, HUMANIZER_DEFAULT_MODEL)
             self.config = replace(
@@ -128,9 +128,9 @@ class BaseLLM:
         return {"type": "enabled", "budget_tokens": max(budget, _MIN_THINKING_BUDGET)}
 
     def _system_block(self, system: str) -> list[dict[str, Any]]:
-        # MF-1: the engine's routed mode identity is prepended to the worker's
-        # own system prompt rather than replacing it, so engine metadata is
-        # honoured without discarding the Titan personas.
+        # MF-1: the engine's routed mode identity goes in front of the worker's
+        # own system prompt instead of replacing it, so the engine keeps its
+        # metadata and the worker keeps the Titan personas.
         return [
             {
                 "type": "text",

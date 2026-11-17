@@ -7,14 +7,14 @@ Before MF-2 three independent, disagreeing routing tables existed:
 * ``talos/src/talos/titan_router.py`` (its own keyword lists)
 
 They disagreed on real inputs and the engine's first-match-wins scan made the
-result order dependent, so a generic ``/implement/`` trigger on Talos permanently
-shadowed Iapetus's specific intent. This module is now the single authority: the
-table lives in ``routing.table.json`` next to this file, is shipped inside the
-``othrys`` wheel, and is read by the TypeScript engine through
+result order dependent, so a generic ``/implement/`` trigger on Talos shadowed
+Iapetus's specific intent for good. This module is now the single authority: the
+table lives in ``routing.table.json`` next to this file, ships inside the
+``othrys`` wheel, and the TypeScript engine reads it through
 ``engine/src/routing/table.ts``.
 
-Scoring is deliberately simple and language-neutral so both implementations can
-be held to the identical golden corpus stored in the table's ``examples`` key:
+Scoring is simple and language-neutral on purpose, so both implementations can
+answer the one golden corpus stored in the table's ``examples`` key:
 every matching entry scores its own ``weight``; the highest weight wins; ties
 resolve to the earliest entry. Nothing matched means the caller's default
 applies.

@@ -232,7 +232,7 @@ def cmd_ask(args: argparse.Namespace) -> None:
     code, stdout, stderr = _run_command(plan.command, plan.args, workdir=args.workdir or ".")
     if stdout:
         # The dispatched worker's result is the answer to this request, so it
-        # has to reach the caller rather than being swallowed here.
+        # has to reach the caller instead of staying here.
         print(stdout, end="" if stdout.endswith("\n") else "\n")
     if stderr:
         print(stderr, file=sys.stderr)
@@ -313,7 +313,7 @@ def cmd_campaigns(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(prog="kronos", description="Kronos — unified Titan intelligence")
+    p = argparse.ArgumentParser(prog="kronos", description="Kronos: unified Titan intelligence")
     p.add_argument("--version", action="version", version=f"kronos {__version__}")
     p.add_argument("--json", action="store_true")
     p.add_argument("--workdir", default=".", help="working directory")

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "atlas"
 version = "0.1.0"
-description = "Atlas — sequential orchestrator for Coeus plans (Kronos Titan system)"
+description = "Atlas: sequential orchestrator for Coeus plans (Kronos Titan system)"
 requires-python = ">=3.11"
 dependencies = [
     "othrys",

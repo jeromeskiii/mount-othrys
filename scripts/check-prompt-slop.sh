@@ -47,4 +47,9 @@ python3 "$LINTER" "${TARGETS[@]}"
 # the source line it belongs to.
 node "$ROOT_DIR/scripts/lint-engine-prose.mjs" "$LINTER" "$ROOT_DIR/engine/src"
 
-echo "PASS: stop-slop audit passed (${#TARGETS[@]} target files + engine/src prose, 0 violations)"
+# The same holds for the Python packages: `finally` is a keyword there too.
+python3 "$ROOT_DIR/scripts/lint-python-prose.py" "$LINTER" \
+    "$ROOT_DIR/othrys/src" "$ROOT_DIR/atlas/src" "$ROOT_DIR/coeus/src" \
+    "$ROOT_DIR/iapetus/src" "$ROOT_DIR/talos/src" "$ROOT_DIR/kronos/src"
+
+echo "PASS: stop-slop audit passed (${#TARGETS[@]} target files + engine and Python prose, 0 violations)"

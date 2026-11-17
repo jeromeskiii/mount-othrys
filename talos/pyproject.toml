@@ -1,7 +1,7 @@
 [project]
 name = "talos"
 version = "0.1.0"
-description = "Talos — primary orchestrator: routes, delegates, parallelizes"
+description = "Talos: primary orchestrator: routes, delegates, parallelizes"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

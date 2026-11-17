@@ -17,8 +17,8 @@ def build_dispatch_plan(
     json_output: bool = False,
 ) -> DispatchPlan:
     extra = titan_args or []
-    # The engine consumes a Titan's stdout as a single JSON document, so a
-    # dispatched worker has to be asked for JSON when the caller asked for it.
+    # The engine reads a Titan's stdout as one JSON document, so a dispatched
+    # worker has to give JSON when the caller asked for JSON.
     prefix = ["--json"] if json_output else []
 
     if titan_key == "coeus":
@@ -63,7 +63,7 @@ def build_dispatch_plan(
         return DispatchPlan(
             command="iapetus",
             args=prefix + ["analyze", "--objective", message],
-            explanation="Themis is wired via read-only deep analysis",
+            explanation="Themis runs through read-only deep analysis",
         )
 
     if titan_key == "heracles":
@@ -82,7 +82,7 @@ def build_dispatch_plan(
                 "--max-iterations",
                 "80",
             ],
-            explanation="Heracles is wired via high-intensity deep execution",
+            explanation="Heracles runs through high-intensity deep execution",
         )
 
     if titan_key == "coordinator":

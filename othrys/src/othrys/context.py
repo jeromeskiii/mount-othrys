@@ -1,24 +1,25 @@
 """Engine -> worker context envelope (MF-1).
 
 The TypeScript engine routes a request to a Titan and already knows that Titan's
-runtime configuration (system prompt, model, budgets, phase). Before MF-1 that
-configuration was built by :mod:`engine/src/workflow/runner.ts` and then silently
-dropped by the Python bridge, so every worker ran with its own hardcoded model
-and budgets and with a second, independently maintained system prompt.
+runtime configuration (system prompt, model, budgets, phase). Before MF-1
+:mod:`engine/src/workflow/runner.ts` built that configuration and the Python bridge
+dropped it without a word, so every worker ran with its own hardcoded
+model and budgets and with a second system prompt that nobody kept in step with
+the first.
 
-The envelope is passed as a single JSON environment variable rather than as
-command-line arguments for two reasons:
+The envelope travels as a single JSON environment variable rather than as
+command-line arguments, for two reasons:
 
-* ``--json``, ``--model`` and friends are defined on each Titan's *main*
-  argparse parser, and argparse subparsers reject options they do not declare,
-  so per-subcommand flags cannot be added without touching every Titan CLI.
+* ``--json``, ``--model`` and friends live on each Titan's *main* argparse
+  parser, and argparse subparsers reject options they do not declare, so adding
+  a per-subcommand flag means touching every Titan CLI.
 * A system prompt can be several kilobytes; keeping it out of ``argv`` avoids
   leaking it into the process table.
 
 The worker honours the envelope in :class:`othrys.llm.BaseLLM`, which is the one
 place every Python Titan funnels through. There is therefore a single source of
 truth: an engine-routed worker uses the engine's mode configuration, while a
-Titan invoked directly from a shell (no envelope) is completely unaffected.
+Titan invoked straight from a shell (no envelope) keeps every default it had.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ CONTEXT_ENV_VAR = "OTHRYS_CONTEXT"
 #: Canonical composition rule, mirrored by the TypeScript engine in
 #: ``engine/src/adapters/engineContext.ts``. The engine's short mode identity is
 #: prepended to the worker's task-specific prompt instead of replacing it, so
-#: engine routing metadata is honoured without discarding the worker personas.
+#: the engine keeps its routing metadata and the worker keeps its personas.
 DIRECTIVE_SEPARATOR = "\n\n---\n\n"
 
 
@@ -77,9 +78,9 @@ class EngineContext:
 
     @property
     def is_empty(self) -> bool:
-        """True when nothing usable was supplied, so callers can skip work.
+        """True when the caller supplied nothing usable, so callers can skip the work.
 
-        Compares against ``None``/``""`` explicitly rather than using truthiness:
+        Compares against ``None``/``""`` on purpose instead of using truthiness:
         ``temperature=0.0`` is a meaningful value, not an absent one.
         """
         return all(
@@ -101,9 +102,9 @@ class EngineContext:
     def from_mapping(cls, raw: Mapping[str, Any] | None) -> "EngineContext":
         """Build a context from a decoded envelope, tolerating bad types.
 
-        Unknown keys are ignored and malformed values fall back to ``None``
-        rather than raising: a worker must never fail to start because the
-        engine sent an unexpected payload.
+        Unknown keys get ignored and malformed values fall back to ``None``
+        instead of raising. A worker must never fail to start because the engine
+        sent an unexpected payload.
         """
         if not isinstance(raw, Mapping):
             return cls(correlation_id=os.environ.get("OTHRYS_CORRELATION_ID", ""))
@@ -122,8 +123,8 @@ class EngineContext:
     def apply_to(self, config: LLMConfig) -> LLMConfig:
         """Return ``config`` with the engine's overrides applied.
 
-        Only fields the engine actually supplied are overridden; everything else
-        keeps whatever the Titan or its command line chose.
+        Only the fields the engine supplied get overridden; everything else keeps
+        whatever the Titan or its command line chose.
         """
         overrides: dict[str, Any] = {}
         if self.provider:

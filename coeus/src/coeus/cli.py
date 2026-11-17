@@ -294,7 +294,7 @@ def cmd_review(args: argparse.Namespace) -> int:
     _emit(
         args,
         {"name": draft.name, "approved": approved, "review": review_text},
-        review_text + f"\n\n{'✅ Approved' if approved else '⚠️  Revisions required — regenerate plan with corrections.'}",
+        review_text + f"\n\n{'✅ Approved' if approved else '⚠️  Revisions required: regenerate the plan with corrections.'}",
     )
     return 0
 
@@ -347,7 +347,7 @@ def cmd_manifest(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="coeus",
-        description="Coeus — Strategic Planning Consultant. Interview-first planning with Metis & Momus review.",
+        description="Coeus: Strategic Planning Consultant. Interview-first planning with Metis & Momus review.",
     )
     p.add_argument("--version", action="version", version=f"coeus {__version__}")
     p.add_argument("--root", default=".", help="Project root (default: cwd). Drafts live under <root>/.sisyphus/")

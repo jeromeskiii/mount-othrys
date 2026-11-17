@@ -61,7 +61,7 @@ def route_request(message: str, session_id: str | None = None) -> RouteResult:
         return RouteResult(
             titan=TITAN_DIRECT,
             action="execute_direct",
-            reason="Implementation request — direct execution",
+            reason="Implementation request: direct execution",
         )
 
     return RouteResult(

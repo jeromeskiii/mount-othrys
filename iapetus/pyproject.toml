@@ -1,7 +1,7 @@
 [project]
 name = "iapetus"
 version = "0.1.0"
-description = "Iapetus — deep execution orchestrator with thinking-mode subagents"
+description = "Iapetus: deep execution orchestrator with thinking-mode subagents"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

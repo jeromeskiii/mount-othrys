@@ -316,7 +316,7 @@ def cmd_todos(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(prog="talos", description="Talos — primary orchestrator for the Kronos Titan system")
+    p = argparse.ArgumentParser(prog="talos", description="Talos: primary orchestrator for the Kronos Titan system")
     p.add_argument("--version", action="version", version=f"talos {__version__}")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("--root", default=".", help="project root")

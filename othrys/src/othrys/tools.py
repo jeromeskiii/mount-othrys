@@ -40,8 +40,8 @@ class ToolContext:
         that grant with the package's own default so the engine can only ever
         *narrow* a worker's permissions, never widen them: a Titan that ships
         read-only stays read-only even if a stale or hostile environment
-        variable says otherwise. A malformed value is rejected rather than
-        ignored, because silently falling back would re-open the hole the
+        variable says otherwise. A malformed value gets rejected rather than
+        ignored, because falling back without a word would re-open the hole the
         variable exists to close.
         """
         writable_paths = writable_roots_from_env(workdir)
@@ -57,8 +57,8 @@ def narrow_by_env(package_default: frozenset[str]) -> frozenset[str]:
     """Resolve the effective allowlist from the environment (D-3).
 
     Unset means "the package decides", which keeps a direct
-    ``python -m atlas`` invocation working exactly as before. Set means the
-    engine is in control and the value is intersected with `package_default`.
+    ``python -m atlas`` invocation working as it did before. Set means the
+    engine is in control, and the value gets intersected with `package_default`.
     """
     raw = os.environ.get(ALLOWED_TOOLS_ENV_VAR)
     if raw is None or not raw.strip():
@@ -144,8 +144,8 @@ def tool_specs(ctx: ToolContext | None = None) -> list[dict[str, Any]]:
             "name": "bash",
             "description": (
                 "Run an approved validation or inspection command in the project working directory. "
-                "Shell syntax, path escapes, and mutating commands are refused. Returns combined stdout/stderr "
-                "(truncated if huge). Has a 120s timeout."
+                "Shell syntax, path escapes, and mutating commands get refused. Returns combined "
+                "stdout/stderr (truncated if huge). Has a 120s timeout."
             ),
             "input_schema": {
                 "type": "object",
@@ -169,7 +169,7 @@ def tool_specs(ctx: ToolContext | None = None) -> list[dict[str, Any]]:
         },
         {
             "name": "write",
-            "description": "Write a file. Creates parent directories. Overwrites existing content. Path must be inside the project workdir.",
+            "description": "Write a file, creating parent directories and overwriting existing content. The path must sit inside the project workdir.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -182,8 +182,8 @@ def tool_specs(ctx: ToolContext | None = None) -> list[dict[str, Any]]:
         {
             "name": "edit",
             "description": (
-                "Replace exact text in a file. old_string must occur exactly once unless replace_all=true. "
-                "Path must be inside the project workdir."
+                "Replace exact text in a file. The old_string must occur once unless replace_all=true. "
+                "The path must sit inside the project workdir."
             ),
             "input_schema": {
                 "type": "object",
