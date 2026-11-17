@@ -135,6 +135,11 @@ skipped checks both retain `passed: false`. Ordinary command failures, timeouts,
 and empty verification sets remain `failed`. An explicit providerless dry run may complete as a
 workflow, but it does not claim that Titan execution or verification passed.
 
+Target verification results now carry optional provenance: canonical workdir, Git HEAD or an
+explicit unavailable reason, UTC capture time, and each requested command with its guarded argv
+(or a null argv when policy refuses it). The field remains optional so older journal records
+continue to validate. This does not capture dirty-tree contents or toolchain versions.
+
 Default Python compilation now discovers every eligible `.py` file under the target, excluding
 only the existing tool and build directories. It no longer stops after a fixed sample. Audit
 persistence failures remain non-fatal to the workflow and emit the dedicated `audit:error` event

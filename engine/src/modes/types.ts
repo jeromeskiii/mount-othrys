@@ -130,9 +130,28 @@ export interface VerificationCheck {
   detail: string
 }
 
+export type VerificationGitRevision =
+  | { status: 'available'; commit: string }
+  | { status: 'unavailable'; reason: string }
+
+export interface VerificationCommandProvenance {
+  name: string
+  requested: string | null
+  effective: string[] | null
+  reason?: string
+}
+
+export interface VerificationProvenance {
+  workdir: string
+  gitRevision: VerificationGitRevision
+  capturedAt: string
+  commands: VerificationCommandProvenance[]
+}
+
 export interface VerificationResult {
   passed: boolean
   checks: VerificationCheck[]
+  provenance?: VerificationProvenance
 }
 
 export interface WorkflowResult {

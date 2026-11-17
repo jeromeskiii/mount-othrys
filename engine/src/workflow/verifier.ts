@@ -1,10 +1,16 @@
 import { execFile } from 'node:child_process'
-import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { VerificationCheck, VerificationResult, VerificationStatus } from '../modes/types.js'
+import {
+  VerificationCheck,
+  VerificationCommandProvenance,
+  VerificationGitRevision,
+  VerificationResult,
+  VerificationStatus,
+} from '../modes/types.js'
 import { parseGuardedCommand } from './tool-guard.js'
 
 const execFileAsync = promisify(execFile)
@@ -22,6 +28,7 @@ export interface VerifyOptions {
 interface VerificationCommand {
   name: string
   argv: string[] | null
+  requested?: string
   reason?: string
   timeout?: number
 }
@@ -53,9 +60,18 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
   const commands = options.commands
     ? options.commands.map(command => {
       const parsed = parseGuardedCommand(command.command)
-      return { name: command.name, argv: parsed.argv, reason: parsed.reason, timeout: command.timeout }
+      return {
+        name: command.name,
+        requested: command.command,
+        argv: parsed.argv,
+        reason: parsed.reason,
+        timeout: command.timeout,
+      }
     })
     : await defaultCommands(options.workdir)
+  const workdir = await realpath(options.workdir).catch(() => resolve(options.workdir))
+  const gitRevision = await captureGitRevision(workdir)
+  const capturedAt = new Date().toISOString()
 
   for (const command of commands) {
     if (!command.argv) {
@@ -109,7 +125,31 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
     ))
   }
 
-  return { passed: checks.every(check => check.passed), checks }
+  const commandProvenance: VerificationCommandProvenance[] = commands.map(command => ({
+    name: command.name,
+    requested: command.requested ?? null,
+    effective: command.argv,
+    ...(command.reason ? { reason: command.reason } : {}),
+  }))
+
+  return {
+    passed: checks.every(check => check.passed),
+    checks,
+    provenance: { workdir, gitRevision, capturedAt, commands: commandProvenance },
+  }
+}
+
+async function captureGitRevision(workdir: string): Promise<VerificationGitRevision> {
+  try {
+    const { stdout } = await execFileAsync('git', ['-C', workdir, 'rev-parse', '--verify', 'HEAD'], {
+      timeout: 5_000,
+      maxBuffer: 1024,
+    })
+    return { status: 'available', commit: stdout.trim() }
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return { status: 'unavailable', reason: detail.slice(0, 300) }
+  }
 }
 
 async function runVerificationCommand(

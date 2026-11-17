@@ -331,8 +331,9 @@ Remaining risks are:
   prove live model execution.
 - Target runs write durable evidence to `<workdir>/.sisyphus/`. Treat these run
   journals and audit records as expected harness files when reviewing target changes.
-- Verification journals do not yet bind checks to the target Git revision and toolchain;
-  use them as local run history, not portable proof for a specific revision.
+- Verification records capture the canonical workdir, Git HEAD when available, capture time,
+  and requested/effective verification commands. They do not capture dirty-tree contents or
+  toolchain versions, so treat them as local evidence rather than reproducible proof.
 - The local hash-chained audit trail detects ordinary edits and truncation, but has no
   independent external checkpoint against a full rewrite and recomputation of the chain.
 - The Stop-Slop gate reads extracted engine and package prose rather than every

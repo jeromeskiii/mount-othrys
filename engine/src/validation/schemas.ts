@@ -48,9 +48,25 @@ export const VerificationCheckSchema = z.object({
   detail: z.string(),
 })
 
+export const VerificationProvenanceSchema = z.object({
+  workdir: z.string(),
+  gitRevision: z.discriminatedUnion('status', [
+    z.object({ status: z.literal('available'), commit: z.string().regex(/^[0-9a-f]{40,64}$/i) }),
+    z.object({ status: z.literal('unavailable'), reason: z.string() }),
+  ]),
+  capturedAt: z.string().datetime({ offset: true }),
+  commands: z.array(z.object({
+    name: z.string(),
+    requested: z.string().nullable(),
+    effective: z.array(z.string()).nullable(),
+    reason: z.string().optional(),
+  })),
+})
+
 export const VerificationResultSchema = z.object({
   passed: z.boolean(),
   checks: z.array(VerificationCheckSchema),
+  provenance: VerificationProvenanceSchema.optional(),
 })
 
 export const WorkflowResultSchema = z.object({

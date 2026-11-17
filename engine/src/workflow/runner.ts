@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { TitanRole, VerificationCheck, WorkflowPhase, WorkflowResult } from '../modes/types.js'
+import { TitanRole, VerificationCheck, VerificationResult, WorkflowPhase, WorkflowResult } from '../modes/types.js'
 import { TitanAdapter, TitanInput } from '../adapters/types.js'
 import { Router } from '../router.js'
 import { EventBus } from '../engine/EventBus.js'
@@ -171,7 +171,7 @@ export class WorkflowRunner {
       }
       this.eventBus?.emit('phase:complete', { phase, mode: routeResult.mode, output: result.output })
 
-      let verification = {
+      let verification: VerificationResult = {
         passed: result.passed && result.checks.every(check => check.passed),
         checks: result.checks,
       }
@@ -194,6 +194,7 @@ export class WorkflowRunner {
         verification = {
           passed: verification.passed && envChecks.passed,
           checks: [...verification.checks, ...envChecks.checks],
+          provenance: envChecks.provenance,
         }
         targetVerificationFailed = !envChecks.passed
         this.eventBus?.emit('verification:complete', { mode: routeResult.mode, result: verification })

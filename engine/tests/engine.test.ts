@@ -290,6 +290,11 @@ describe('ModeEngine', () => {
     const isolated = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
     expect(result.verification.passed).toBe(isolated)
     expect(result.verification.checks[0]?.name).toBe('custom-1')
+    expect(result.verification.provenance?.commands).toEqual([{
+      name: 'custom-1',
+      requested: 'cargo check --help',
+      effective: ['cargo', 'check', '--help'],
+    }])
   })
 
   it('marks a missing nested verification tool as blocked without passing it', async () => {

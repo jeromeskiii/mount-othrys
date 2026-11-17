@@ -1,4 +1,5 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -11,6 +12,23 @@ describe('verification status contract', () => {
       passed: true,
       checks: [{ name: 'test', passed: true, detail: 'ok' }],
     }).checks[0]).toMatchObject({ name: 'test', passed: true })
+  })
+
+  it('accepts legacy results without provenance and provenance with unavailable Git state', () => {
+    expect(validateVerificationResult({ passed: true, checks: [] })).toMatchObject({
+      passed: true,
+      checks: [],
+    })
+    expect(validateVerificationResult({
+      passed: false,
+      checks: [],
+      provenance: {
+        workdir: '/workspace',
+        gitRevision: { status: 'unavailable', reason: 'not a repository' },
+        capturedAt: '2026-11-17T12:00:00.000Z',
+        commands: [{ name: 'custom-1', requested: 'npm test', effective: ['npm', 'test'] }],
+      },
+    }).provenance?.gitRevision.status).toBe('unavailable')
   })
 
   it('accepts blocked and skipped checks', () => {
@@ -61,6 +79,60 @@ describe('default Python verification', () => {
       expect(result.checks).toEqual([
         expect.objectContaining({ name: 'python-compile', status: 'failed', passed: false }),
       ])
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('verification provenance', () => {
+  it('records canonical workdir, Git revision, requested command, and effective argv', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-provenance-git-'))
+    try {
+      execFileSync('git', ['init', '-q', workdir])
+      execFileSync('git', ['-C', workdir, 'config', 'user.email', 'test@example.invalid'])
+      execFileSync('git', ['-C', workdir, 'config', 'user.name', 'Verifier Test'])
+      await writeFile(join(workdir, 'tracked.txt'), 'record\n')
+      execFileSync('git', ['-C', workdir, 'add', 'tracked.txt'])
+      execFileSync('git', ['-C', workdir, 'commit', '-q', '-m', 'fixture'])
+      const revision = execFileSync('git', ['-C', workdir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+      const canonicalWorkdir = await realpath(workdir)
+      const requested = 'npm test -- --run'
+
+      const result = await runVerifications({
+        workdir: canonicalWorkdir,
+        sandbox: false,
+        commands: [{ name: 'test', command: requested }],
+      })
+
+      expect(result.provenance).toMatchObject({
+        workdir: canonicalWorkdir,
+        gitRevision: { status: 'available', commit: revision },
+        commands: [{ name: 'test', requested, effective: ['npm', 'test', '--', '--run'] }],
+      })
+      expect(Number.isNaN(Date.parse(result.provenance?.capturedAt ?? ''))).toBe(false)
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
+
+  it('records unavailable Git revision for a non-repository target', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-provenance-nongit-'))
+    try {
+      const result = await runVerifications({
+        workdir,
+        sandbox: false,
+        commands: [{ name: 'refused', command: 'npm test && whoami' }],
+      })
+
+      expect(result.provenance?.workdir).toBe(await realpath(workdir))
+      expect(result.provenance?.gitRevision.status).toBe('unavailable')
+      expect(result.provenance?.commands).toEqual([{
+        name: 'refused',
+        requested: 'npm test && whoami',
+        effective: null,
+        reason: expect.stringContaining('Refused'),
+      }])
     } finally {
       await rm(workdir, { recursive: true, force: true })
     }
