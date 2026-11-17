@@ -271,17 +271,16 @@ export function guardFilePath(filePath: string, workdir: string): GuardResult {
  * Whether a Titan's worker may use one Python tool (D-3).
  *
  * The action vocabulary is `othrys.tools.ALL_TOOLS`, so a guard decision and the
- * allowlist handed to the worker are always the same set. Previously this
- * function compared free-text `toolAccess`/`toolBlocked` entries such as
- * `'write .sisyphus/*.md'`, which no worker ever read, and nothing called it —
- * the permission model was advisory only.
+ * allowlist handed to the worker are always the same set. This function used
+ * to compare free-text `toolAccess`/`toolBlocked` entries such as
+ * `'write .sisyphus/*.md'`, which no worker ever read, and nothing called it.
+ * The permission model served no purpose.
  */
 /**
  * The tool allowlist the engine pins onto a Titan's worker process (D-3).
  *
- * Deliberately derived from the registry rather than from caller input, so the
- * value written into the child environment cannot be widened by anything the
- * request said. Unknown modes yield an empty list, which is fail-closed: the
+ * Derived from the registry rather than from caller input, so the value
+ * written into the child environment stays narrow whatever the request says. Unknown modes yield an empty list, which is fail-closed: the
  * worker starts with no tools rather than with every tool.
  */
 export function resolveAllowedTools(mode: string): PythonTool[] {
@@ -306,7 +305,7 @@ export function guardScope(mode: string, action: PythonTool): GuardResult {
 
   if (allowedTools.length === 0) {
     checks.push({ name: 'scope-safety', passed: false, detail: `Mode ${mode} has all tools blocked` })
-    return { allowed: false, checks, blockedReason: `Mode ${mode} is read-only` }
+    return { allowed: false, checks, blockedReason: `Mode ${mode} grants no tools` }
   }
 
   if (!allowedTools.includes(action)) {

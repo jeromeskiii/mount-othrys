@@ -160,11 +160,48 @@ Regression tests: `othrys/tests/test_sandbox_limits.py`.
 
 ---
 
+## F-3 — The Stop-Slop gate now reaches the engine
+
+The gate read the four Python prompt modules, the two native prompt files and
+the root documentation. The engine's own prose was outside it, so the Titan
+descriptions, the system prompts, the CLI help and the error messages could
+drift into the writing the rulebook rejects.
+
+**The obstacle.** A prose linter reads TypeScript as prose: `finally` and
+`readonly` come back as adverbs, an array literal comes back as a staccato
+sentence, and `127.0.0.1:8080` comes back as three fragments. Linting the
+engine's source directly reported the syntax, not the writing.
+
+**The change.** `scripts/lint-engine-prose.mjs` renders each engine source file
+as prose: comments and string literals become prose, everything else becomes a
+blank line, and the line count stays the same, so a finding points at the
+exact source line it belongs to. The gate lints that rendering.
+
+**The change to the writing.** Ninety-three violations, all real prose, fixed
+across twenty files: the Titan descriptions lost their em dashes, the prompts
+and comments lost their adverbs and passive constructions, and the CLI and
+error messages were reworded.
+
+**Evidence.** Injecting an em dash and an adverb into a Titan description makes
+the gate fail with the exact source line:
+
+```
+engine/src/modes/talos.ts:11:24: [em-dash] em dash: Fast default execution — ...
+engine/src/modes/talos.ts:11:37: [adverb] adverb: ... classifies quickly, ...
+```
+
+Two test assertions moved with the wording they pin: the provider's missing-key
+error and the worker's empty-output detail. Neither assertion was weakened.
+
+**Regression tests:** `engine/tests/engineProseExtraction.test.ts`.
+
+---
+
 ## Residual risks
 
-- The Stop-Slop gate still does not cover `engine/src/**`; the engine's Titan descriptions carry
-  em dashes and adverbs that the rulebook rejects. Covering it means rewriting user-facing text
-  and is left for a separate pass.
+- The Stop-Slop gate now reaches the engine's prose through an extractor. The
+  Python packages outside the four prompt modules, the Kronos registry's Titan
+  descriptions among them, stay outside the gate.
 - The Python command guard implements no blocked-pattern list, so the parity fixture covers only
   the cases it lists.
 - The Linux bubblewrap path is covered by the trial runner's availability check and by the CI

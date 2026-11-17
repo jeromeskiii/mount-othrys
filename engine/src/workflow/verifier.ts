@@ -80,7 +80,7 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
     checks.push({
       name: 'verification',
       passed: false,
-      detail: 'No verification checks were discovered; refusing to claim success without evidence',
+      detail: 'No verification checks found; refusing to claim success without evidence',
     })
   }
 

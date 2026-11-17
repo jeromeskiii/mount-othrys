@@ -150,7 +150,7 @@ export class WorkflowRunner {
           metadata: { ...result.metadata, cancelled: true },
           passed: false,
           status: 'failed',
-          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run was cancelled' }],
+          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run cancelled' }],
         }
       }
       this.eventBus?.emit('phase:complete', { phase, mode: routeResult.mode, output: result.output })
@@ -170,7 +170,7 @@ export class WorkflowRunner {
           ...(customCommands ? { commands: customCommands } : {}),
         })
         // Merge instead of replace: environment checks must not mask a failed
-        // Titan run (e.g. spawn/exit failures) — all checks must pass.
+        // Titan run (e.g. spawn/exit failures). Every check has to pass.
         verification = {
           passed: verification.passed && envChecks.passed,
           checks: [...verification.checks, ...envChecks.checks],
@@ -203,9 +203,9 @@ export class WorkflowRunner {
   /**
    * Append one entry to the audit trail.
    *
-   * A failure to record is not allowed to fail the run: the trail is
-   * evidence, and losing a run because the evidence could not be written
-   * would hide the run entirely.
+   * A failure to record must not fail the run: the trail is evidence, and a
+   * run that vanishes because nobody could write the evidence would hide the run
+   * from whoever looks for it later.
    */
   private async audit(runId: string | undefined, action: string, subject: string, correlationId?: string): Promise<void> {
     if (!this.auditTrail) return
@@ -217,8 +217,8 @@ export class WorkflowRunner {
         correlationId,
       })
     } catch {
-      // The trail is best-effort for the run path; `audit-verify` reports
-      // what actually reached the file.
+      // The trail is best-effort for the run path. `audit-verify` reports what
+      // reached the file.
     }
   }
 

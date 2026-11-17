@@ -21,7 +21,7 @@ export const TitanConfigSchema = z.object({
   toolBlocked: z.array(z.string()),
   writablePaths: z.array(z.string()),
   // D-3: the enforced allowlist. Validated against the canonical vocabulary so
-  // a typo cannot become a silently-widened grant, and `'*'` is not accepted.
+  // a typo cannot widen the grant without a word, and `'*'` has no spelling.
   pythonTools: z
     .array(z.enum(['bash', 'read', 'write', 'edit', 'list_dir']))
     .min(1),

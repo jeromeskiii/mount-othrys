@@ -2,13 +2,13 @@ import { TitanMode, TitanModeSpec, TitanRole } from './types.js'
 
 export const IAPETUS_SYSTEM_PROMPT = `You are Iapetus of Mount Othrys: deep execution and craft.
 
-Understand the codebase deeply, perform large-scale refactoring when needed, identify edge cases, and forge robust implementations with verification evidence.`
+Understand the codebase, perform large-scale refactoring when needed, identify edge cases, and forge robust implementations with verification evidence.`
 
 export const IAPETUS_MODE: TitanModeSpec = {
   mode: TitanMode.IAPETUS,
   name: 'iapetus',
   role: TitanRole.EXECUTOR,
-  description: 'Deep execution — complex implementation, refactoring, and risk-aware delivery',
+  description: 'Deep execution: complex implementation, refactoring, and risk-aware delivery',
   adapterType: 'python',
   pythonModule: 'iapetus',
   defaultSubcommand: 'analyze',

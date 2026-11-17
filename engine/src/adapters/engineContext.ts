@@ -3,7 +3,8 @@
  *
  * `WorkflowRunner` has always assembled `{ systemPrompt, mode, phase }` into
  * `TitanInput.context`, and the Python bridge always dropped it, so every worker
- * ran with a second, independently maintained system prompt. This module
+ * ran with a second system prompt that nobody kept in step with the first.
+ * This module
  * serialises that context into a single JSON environment variable that
  * `othrys.llm.BaseLLM` reads, giving the routing layer one source of truth for
  * the mode identity while leaving the worker's own task prompt intact.
@@ -22,9 +23,9 @@ export const DIRECTIVE_SEPARATOR = '\n\n---\n\n'
 /**
  * The envelope handed to a worker.
  *
- * `model`/`thinkingBudget`/`maxTokens` are honoured by the worker.
- * Per-Titan defaults are included, and explicit engine settings can override the
- * model and budgets without changing direct Python Titan invocations.
+ * The worker reads `model`/`thinkingBudget`/`maxTokens` from here.
+ * The envelope carries the per-Titan defaults, and explicit engine settings can
+ * override the model and budgets without changing direct Python Titan calls.
  */
 export interface EngineContextEnvelope {
   mode: string
@@ -83,9 +84,9 @@ export function serializeEngineContext(
 /**
  * Prepend the engine's routed mode identity to a worker's own system prompt.
  *
- * The worker prompt is preserved rather than replaced: the engine identity is a
- * short directive, while the Titan personas are the substantive prompts. An
- * absent directive returns the worker prompt untouched.
+ * The worker prompt survives the engine identity: the engine identity is a
+ * short directive, while the Titan personas carry the substance. An absent
+ * directive returns the worker prompt untouched.
  */
 export function resolveSystemPrompt(
   workerPrompt: string,

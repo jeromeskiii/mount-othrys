@@ -35,11 +35,11 @@ const DEFAULT_CONFIG: EngineConfig = {
 }
 
 /**
- * Where persisted engine settings live, relative to the repository root (D-9).
+ * Persisted engine settings live here, relative to the repository root (D-9).
  *
- * The surface was previously inert: `loadConfig` accepted overrides no caller
- * ever supplied and nothing wrote a file, so every documented knob silently
- * reverted to its default. Settings now round-trip through this path.
+ * The surface used to be inert: `loadConfig` accepted overrides no caller ever
+ * supplied and nothing wrote a file, so every documented knob reverted to its
+ * default without a word. Settings now round-trip through this path.
  */
 export const CONFIG_DIR_NAME = '.othrys'
 export const CONFIG_FILE_NAME = 'config.json'
@@ -135,8 +135,8 @@ export function readConfigFile(rootDir: string): Partial<EngineConfig> {
 /**
  * Persist settings, merging over what is already on disk.
  *
- * The file can hold API keys, so it is created with owner-only permissions and
- * its directory with owner-only traversal.
+ * The file can hold API keys, so the engine creates it with owner-only
+ * permissions and its directory with owner-only traversal.
  */
 export function writeConfigFile(rootDir: string, patch: Partial<EngineConfig>): string {
   const file = configPath(rootDir)

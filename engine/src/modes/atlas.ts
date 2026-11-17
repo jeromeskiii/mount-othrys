@@ -8,7 +8,7 @@ export const ATLAS_MODE: TitanModeSpec = {
   mode: TitanMode.ATLAS,
   name: 'atlas',
   role: TitanRole.ORCHESTRATOR,
-  description: 'Master orchestrator — coordinates plans, delegation, and verification',
+  description: 'Master orchestrator: coordinates plans, delegation, and verification',
   adapterType: 'python',
   pythonModule: 'atlas',
   defaultSubcommand: 'design',

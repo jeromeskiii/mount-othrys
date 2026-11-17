@@ -17,7 +17,7 @@ const program = new Command()
 
 program
   .name('mount-othrys')
-  .description('Mount Othrys — Unified Titan Intelligence')
+  .description('Mount Othrys: Unified Titan Intelligence')
   .version('0.1.0')
 
 program
@@ -245,7 +245,7 @@ runsCmd
       return
     }
     if (record.status === 'running' || record.status === 'completed') {
-      console.error(`Run ${id} is ${record.status}; only failed or interrupted runs can be retried`)
+      console.error(`Run ${id} is ${record.status}; retry accepts only failed or interrupted runs`)
       process.exitCode = 1
       return
     }
@@ -271,7 +271,7 @@ runsCmd
   .option('--json', 'output as JSON')
   .action(async (opts: { status?: string; workdir?: string; json?: boolean }) => {
     if (!opts.status || !['failed', 'interrupted', 'completed'].includes(opts.status)) {
-      console.error('--status must be failed, interrupted, or completed')
+      console.error('--status accepts failed, interrupted, or completed')
       process.exitCode = 1
       return
     }
@@ -289,7 +289,7 @@ runsCmd
  *
  * The run journal records what a run is; the trail records what happened and
  * who caused it. This command is how an operator tells the difference between
- * a trail that is intact and a trail that was edited, reordered, or cut.
+ * a trail that is intact and a trail that somebody edited, reordered, or cut.
  */
 program
   .command('audit-verify')
@@ -313,8 +313,7 @@ program
  * The `config` command doubles as the viewer and the persistence surface (D-9).
  *
  * Calling it bare keeps the original read-only output; the subcommands below
- * are how a setting is actually written, which is what the surface previously
- * lacked entirely.
+ * write a setting, which the surface lacked before this change.
  */
 const configCmd = program
   .command('config')
@@ -342,9 +341,9 @@ const configCmd = program
  *
  * bin/mount-othrys cds into engine/ before launching the CLI, so it passes
  * the caller's original cwd via OTHRYS_INVOKED_FROM. The engine's rootDir
- * must stay at the absolute Othrys root — overriding it with a relative
- * workdir produced `./<titan>/.venv/bin/python` paths that resolved inside
- * engine/ and failed to spawn (ENOENT).
+ * must stay at the absolute Othrys root. Overriding it with a relative workdir
+ * produced `./<titan>/.venv/bin/python` paths that resolved inside engine/ and
+ * failed to spawn (ENOENT).
  */
 function resolveWorkdir(workdir?: string): string {
   const base = process.env.OTHRYS_INVOKED_FROM ?? process.cwd()
@@ -429,8 +428,8 @@ function createCancellation(): { signal: AbortSignal; dispose: () => void } {
  *
  * These attach to the `config` command declared above rather than declaring a
  * second one: commander rejects a duplicate name at startup, which the type
- * checker cannot catch. They make the surface real and, crucially, make it
- * inspectable — a setting that cannot be read back was never really persisted.
+ * checker cannot catch. They make the surface real and make it inspectable. A
+ * setting that nobody can read back did not reach the disk.
  */
 configCmd
   .command('show')
@@ -498,7 +497,7 @@ configCmd
 
 configCmd
   .command('path')
-  .description('print where settings are stored')
+  .description('print the path of the settings file')
   .action(() => {
     console.log(configPath(loadConfig().rootDir))
   })

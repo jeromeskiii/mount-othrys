@@ -10,8 +10,8 @@ import { loadRoutingTable, routingTitans } from '../routing/table.js'
 
 /**
  * Static per-Titan definitions. Routing data (triggers, keywords, precedence)
- * lives in the canonical routing table and is injected below, so there is one
- * source of truth for how a request reaches a Titan (MF-2).
+ * lives in the canonical routing table and joins the specs below, so there is
+ * one source of truth for how a request reaches a Titan (MF-2).
  */
 const MODE_SPECS: Record<string, TitanModeSpec> = {
   heracles: HERACLES_MODE,
@@ -48,8 +48,8 @@ function buildRegistry(): Record<string, TitanConfig> {
 
 /**
  * Built once at import time from the canonical table. An unreadable or
- * malformed table fails loudly here rather than silently changing routing, so
- * the engine cannot start with a partially configured router.
+ * malformed table fails with a message here, so the engine cannot start with a
+ * router that lacks part of its configuration.
  */
 export const TITAN_REGISTRY: Record<string, TitanConfig> = buildRegistry()
 

@@ -40,4 +40,11 @@ if [ -z "$LINTER" ]; then
 fi
 
 python3 "$LINTER" "${TARGETS[@]}"
-echo "PASS: stop-slop audit passed (${#TARGETS[@]} target files, 0 violations)"
+
+# The engine's source is TypeScript, and a prose linter reads `finally` and
+# `readonly` as adverbs and an array literal as a staccato sentence. The
+# extractor hands the linter the prose and nothing else, so a finding points at
+# the source line it belongs to.
+node "$ROOT_DIR/scripts/lint-engine-prose.mjs" "$LINTER" "$ROOT_DIR/engine/src"
+
+echo "PASS: stop-slop audit passed (${#TARGETS[@]} target files + engine/src prose, 0 violations)"

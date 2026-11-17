@@ -255,7 +255,8 @@ make check
 The current gate covers TypeScript builds, strict Python type checks (the shared
 `othrys` library included), all package tests, 26 cross-language command-policy
 cases, 23 canonical routing examples, Stop-Slop prompt compliance (10 core prompt
-and doc files), Humanizer provider verification, declared policy parity against the
+and doc files plus the prose the engine carries), Humanizer provider verification,
+declared policy parity against the
 enforced boundary, polyglot target verification across Node, Python, Cargo, and Make
 workspaces, cross-IDE domain skill discovery across .agents and .claude formats,
 security posture verification via Jarvis-05, and adversarial boundary trials
@@ -272,8 +273,11 @@ the current machine fails the gate instead of reporting a pass it did not earn.
 Remaining risks include host-level sandbox hardening where bwrap is not installed
 on Linux, live model provider key availability for end-to-end reasoning, compiler
 build-script execution boundaries inside complex polyglot workspaces, and the fact
-that the Stop-Slop gate does not yet cover `engine/src/**` (the engine's Titan
-descriptions still carry em dashes and adverbs that the rulebook rejects).
+that the Stop-Slop gate reads the engine's prose through an extractor rather than
+the TypeScript itself. The Python packages outside the four prompt modules, the
+Kronos registry's Titan descriptions among them, stay outside the gate. The gate
+also needs the stop-slop linter, which lives outside this repository, so on a
+machine or a CI runner without it the check reports NOT RUN rather than a pass.
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
 tools, while native provider requests honor the persisted engine token budget. Worker subprocesses
@@ -298,14 +302,14 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 Full Mount Othrys gate: **PASS** (12/12 steps, exit 0).
 
 - TypeScript builds and strict type checks: **PASS** (engine, themis, heracles).
-- TypeScript tests: **PASS** (133 engine, 15 Themis, 10 Heracles).
+- TypeScript tests: **PASS** (141 engine, 15 Themis, 10 Heracles).
 - Python type checks: **PASS** (58 files aggregate; 6 packages strict, `othrys` included).
 - Python tests: **PASS** (165).
 - Cross-language command-policy parity: **PASS** (26 cases).
 - Cross-language routing parity: **PASS** (7 entries, 23 golden examples).
 - Declared policy against the enforced boundary: **PASS** (145 lines).
 - Security posture (Jarvis-05): **PASS** (no HIGH secret findings).
-- Stop-Slop prompt and prose gate: **PASS** (10 target files, 0 violations).
+- Stop-Slop prompt and prose gate: **PASS** (10 target files plus the engine's prose, 0 violations).
 - Boundary trials: **PASS** (5 probes, 18 checks, 0 skipped).
 
 Runtime, against a live provider and a live sandbox:

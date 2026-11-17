@@ -27,11 +27,11 @@ export enum WorkflowPhase {
 /**
  * Canonical Python worker tool names (D-3).
  *
- * These are exactly the tools declared by `othrys.tools.ALL_TOOLS`. `toolAccess`
+ * These are the tools declared by `othrys.tools.ALL_TOOLS`. `toolAccess`
  * and `toolBlocked` below described intent in a private vocabulary that the
  * Python workers never read, so nothing enforced them. `pythonTools` is the
- * vocabulary the engine actually pins onto each worker, and it is the single
- * source the guard and the spawn path both read.
+ * vocabulary the engine pins onto each worker, and the guard and the spawn path
+ * read it as the one source.
  */
 export const PYTHON_TOOLS = ['bash', 'read', 'write', 'edit', 'list_dir'] as const
 
@@ -68,7 +68,7 @@ export interface TitanConfig {
   /**
    * Relative routing precedence, sourced from the canonical routing table
    * (MF-2). The highest matching weight wins; ties fall back to registry order.
-   * Absent for caller-supplied registries, where 0 is assumed.
+   * Absent for caller-supplied registries, which assume 0.
    */
   routingPriority?: number
 
@@ -92,9 +92,8 @@ export interface TitanConfig {
    *
    * The engine serialises this into `OTHRYS_ALLOWED_TOOLS` on every spawn and
    * the worker may only narrow it further, so a Titan cannot acquire a tool by
-   * default. Declaring `['*']` is deliberately not expressible here: an
-   * unrestricted Titan spells out all five names, which keeps the grant
-   * reviewable in diffs.
+   * default. Declaring `['*']` has no spelling here: an unrestricted Titan
+   * spells out all five names, which keeps the grant reviewable in diffs.
    */
   pythonTools: PythonTool[]
 
@@ -110,9 +109,9 @@ export interface TitanConfig {
 /**
  * A Titan's static definition without its routing data.
  *
- * `triggers`, `keywords`, and `routingPriority` are injected by the registry from
- * the canonical routing table (MF-2), so they exist in exactly one place and the
- * mode files cannot drift from what the router actually does.
+ * The registry injects `triggers`, `keywords`, and `routingPriority` from the
+ * canonical routing table (MF-2), so they live in one place and the mode files
+ * cannot drift from what the router does.
  */
 export type TitanModeSpec = Omit<TitanConfig, 'triggers' | 'keywords' | 'routingPriority'>
 

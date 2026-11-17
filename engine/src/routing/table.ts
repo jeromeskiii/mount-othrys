@@ -5,13 +5,13 @@
  * (`othrys/src/othrys/routing.table.json`) because that package is the one
  * shared artifact both languages already ship and install; `othrys.routing`
  * exposes the identical precedence rules to Python consumers. Keeping the table
- * inside a shipped package means the wheel carries it automatically, so an
+ * inside a shipped package means the wheel carries it without help, so an
  * installed Titan and the engine cannot drift.
  *
- * The table is read at runtime (not imported) because it sits outside this
- * package's `rootDir`, which TypeScript cannot import without breaking the
- * `tsc` emit. `zod` validates it on load so a malformed edit fails loudly
- * instead of silently changing routing behaviour.
+ * The engine reads the table at runtime instead of importing it, because the
+ * file sits outside this package's `rootDir` and TypeScript cannot import it
+ * without breaking the `tsc` emit. `zod` validates it on load, so a malformed
+ * edit fails with a message instead of changing routing behaviour in silence.
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -73,9 +73,9 @@ export interface RoutingMatch {
  * placed there by `scripts/sync-routing-table.mjs` during `npm run build`. If
  * that exists the engine has no dependency on the surrounding repository layout.
  *
- * Both paths are tried in order, so the same build works whether the engine runs
- * from `dist/` (copied table) or is transpiled on the fly from `src/` by tsx or
- * vitest (sibling table in the monorepo).
+ * The engine tries both paths in order, so the same build works whether it
+ * runs from `dist/` (copied table) or gets transpiled on the fly from `src/` by
+ * tsx or vitest (sibling table in the monorepo).
  */
 function localTablePath(): string {
   return resolve(import.meta.dirname ?? process.cwd(), 'routing.table.json')
@@ -153,7 +153,7 @@ export function routingExamples(): RoutingExample[] {
 
 /**
  * Highest matching weight wins; ties resolve to the earliest entry. Mirrors
- * `othrys.routing.match_rule` exactly — keep the two in step.
+ * `othrys.routing.match_rule`. Keep the two in step.
  */
 export function matchRoutingRule(message: string): RoutingMatch | undefined {
   let bestEntry: RoutingEntry | undefined

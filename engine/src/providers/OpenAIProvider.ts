@@ -40,7 +40,7 @@ export class OpenAIProvider implements LLMProvider {
 
   async complete(request: LLMRequest): Promise<LLMResponse> {
     if (!this.apiKey.trim() && !this.localEndpoint) {
-      throw new Error('OPENAI_API_KEY is required for the OpenAI provider')
+      throw new Error('The OpenAI provider needs OPENAI_API_KEY')
     }
     const model = request.model ?? this.defaultModel
     const timeoutSignal = AbortSignal.timeout(this.timeoutMs)

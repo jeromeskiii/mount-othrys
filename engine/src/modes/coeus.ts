@@ -8,7 +8,7 @@ export const COEUS_MODE: TitanModeSpec = {
   mode: TitanMode.COEUS,
   name: 'coeus',
   role: TitanRole.PLANNER,
-  description: 'Strategic planning — interview-first with review-ready plans',
+  description: 'Strategic planning: interview-first with review-ready plans',
   adapterType: 'python',
   pythonModule: 'coeus',
   defaultSubcommand: 'interview',

@@ -7,7 +7,7 @@ describe('OpenAIProvider configuration', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(new OpenAIProvider({ apiKey: '   ' }).complete({ messages: [] })).rejects.toThrow(
-      'OPENAI_API_KEY is required',
+      'The OpenAI provider needs OPENAI_API_KEY',
     )
     expect(fetchMock).not.toHaveBeenCalled()
     vi.unstubAllGlobals()

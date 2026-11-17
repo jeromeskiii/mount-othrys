@@ -31,11 +31,11 @@ export interface ThemisAdapterOptions {
   timeoutMs?: number
   maxTokens?: number
   /**
-   * Which backend answers the consultation.
+   * The backend that answers the consultation.
    *
    * `openai` talks to the hosted API. `humanizer` talks to a local
    * llama-server, which serves an OpenAI-compatible API under `/v1`, so the
-   * same client is reused with a different endpoint and no key.
+   * same client takes a different endpoint and no key.
    */
   backend?: 'openai' | 'humanizer'
   humanizerBaseUrl?: string

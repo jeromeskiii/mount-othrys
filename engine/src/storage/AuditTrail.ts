@@ -12,13 +12,13 @@ import { join } from 'node:path'
 export interface AuditEntry {
   /** The run, mission, or workflow this entry belongs to. */
   subject: string
-  /** What happened: `run.started`, `run.completed`, `run.failed`. */
+  /** The event: `run.started`, `run.completed`, or `run.failed`. */
   action: string
-  /** Who or what caused it. */
+  /** The actor that caused it. */
   operator: string
   /** Correlation ID linking all entries within a single logical request. */
   correlationId: string
-  /** When it happened, as an ISO-8601 timestamp. */
+  /** The time of the event, as an ISO-8601 timestamp. */
   at: string
   /** The hash of the previous entry, or the genesis marker for the first. */
   previousHash: string
@@ -42,8 +42,7 @@ export interface AuditVerification {
  * Compute the hash of an entry's content.
  *
  * The hash covers the entry's fields and the hash it chains from, so an
- * entry cannot be edited, reordered, or removed without the chain failing
- * to verify.
+ * entry that somebody edits, reorders, or removes breaks the chain.
  */
 export function hashAuditEntry(entry: Omit<AuditEntry, 'hash'>): string {
   const payload = JSON.stringify([
@@ -61,10 +60,10 @@ export function hashAuditEntry(entry: Omit<AuditEntry, 'hash'>): string {
  * An append-only, hash-chained audit trail.
  *
  * The run journal records what a run is; this records what happened and who
- * caused it, in an order that cannot be quietly rewritten. A file whose last
- * entry has no readable hash is treated as damaged: the trail is preserved
- * as evidence and further appends are refused, rather than the damage being
- * extended behind a new record.
+ * caused it, in an order that nobody can rewrite without leaving a trace. A
+ * file whose last entry has no readable hash counts as damaged: the trail
+ * stays as evidence and the sandbox refuses further appends, so a new record
+ * cannot hide the damage.
  */
 export class AuditTrail {
   private readonly file: string
@@ -127,8 +126,7 @@ export class AuditTrail {
       try {
         entries.push(JSON.parse(line) as AuditEntry)
       } catch {
-        // A line that is not JSON is damage, not an entry. It is reported by
-        // `verify`, which names it.
+        // A line that is not JSON counts as damage. `verify` reports it by name.
         break
       }
     }
@@ -140,8 +138,8 @@ export class AuditTrail {
    *
    * The chain is valid when every entry's recorded hash matches its own
    * content, and every entry chains from the hash of the one before it. A
-   * break is named rather than raised, so an operator can tell a truncated
-   * file, a foreign writer's output, and a tampered record apart.
+   * break gets a name instead of an exception, so an operator can tell a
+   * truncated file, a foreign writer's output, and a tampered record apart.
    */
   async verify(): Promise<AuditVerification> {
     let raw: string
@@ -229,9 +227,8 @@ function waitForLock(): Promise<void> {
 /**
  * Run an action under an exclusive lock file.
  *
- * The lock is released when the action finishes or throws. A lock left
- * behind by a killed process is reported as a timeout rather than silently
- * waited on forever.
+ * The lock goes away when the action finishes or throws. A lock left behind
+ * by a killed process reports as a timeout, so nothing waits on it forever.
  */
 async function withLock<T>(lockPath: string, action: () => Promise<T>): Promise<T> {
   const started = Date.now()

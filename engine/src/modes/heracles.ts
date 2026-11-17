@@ -9,7 +9,7 @@ export const HERACLES_MODE: TitanModeSpec = {
   mode: TitanMode.HERACLES,
   name: 'heracles',
   role: TitanRole.EXECUTOR,
-  description: 'Strict, verified execution — zero compromise, relentless delivery',
+  description: 'Strict, verified execution: zero compromise, relentless delivery',
   adapterType: 'python',
   pythonModule: 'talos',
   defaultSubcommand: 'ask',

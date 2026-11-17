@@ -8,7 +8,7 @@ export const KRONOS_MODE: TitanModeSpec = {
   mode: TitanMode.KRONOS,
   name: 'kronos',
   role: TitanRole.ORCHESTRATOR,
-  description: 'Supreme meta-orchestrator — oversees all Titans, campaigns, and cross-Titan handshakes',
+  description: 'Supreme meta-orchestrator: oversees all Titans, campaigns, and cross-Titan handshakes',
   adapterType: 'python',
   pythonModule: 'kronos',
   defaultSubcommand: 'ask',

@@ -184,7 +184,7 @@ describe('engine context propagation (MF-1)', () => {
     expect(result.passed).toBe(false)
     expect(result.status).toBe('failed')
     expect(result.checks).toEqual([
-      { name: 'output', passed: false, detail: 'Titan exited successfully without producing a result' },
+      { name: 'output', passed: false, detail: 'Titan exited without producing a result' },
     ])
   })
 

@@ -31,7 +31,7 @@ function resolveVenvPath(titan: TitanConfig, rootDir: string, venvs: Record<stri
   return `${rootDir}/${titanDir}/.venv/bin/python`
 }
 
-/** A fully resolved command line for one Titan worker invocation. */
+/** A resolved command line for one Titan worker invocation. */
 export interface TitanInvocation {
   pythonBin: string
   args: string[]
@@ -42,13 +42,14 @@ export interface TitanInvocation {
 /**
  * Resolve everything needed to run a Titan worker.
  *
- * Kept separate from the spawn so the argument and environment contract can be
- * asserted without launching a process (MF-1 regression coverage).
+ * Kept separate from the spawn so a test can assert the argument and
+ * environment contract without launching a process (MF-1 regression coverage).
  *
  * Global flags precede the subcommand: every Titan CLI defines `--json` on its
  * main argparse parser, and subparsers reject options they do not know. The cwd
  * is already `input.workdir` (the Python CLIs default `--root`/`--workdir` to
- * cwd), so no `--workdir` flag is needed — coeus does not even define one.
+ * cwd), so the invocation needs no `--workdir` flag. Coeus does not even
+ * define one.
  * Routing context travels in `OTHRYS_CONTEXT` instead of argv, because no Titan
  * CLI accepts `--system-prompt` and long prompts do not belong in the process
  * table.
@@ -75,7 +76,7 @@ export function buildTitanInvocation(
     args.push(input.prompt)
   }
 
-  // Forward API keys and environment cleanly
+  // Forward the API keys and the environment
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...apiKeys,
@@ -101,8 +102,8 @@ export function buildTitanInvocation(
       }
     }
     // Only the selected provider's credential travels to the worker. The
-    // environment is inherited wholesale, so without this a hosted provider's
-    // key would also reach a local llama-server that has no use for it.
+    // environment arrives whole, so without this a hosted provider's key would
+    // also reach a local llama-server that has no use for it.
     for (const name of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) {
       if ((name === 'OPENAI_API_KEY' && provider !== 'openai') || (name === 'ANTHROPIC_API_KEY' && provider !== 'anthropic')) {
         delete env[name]
@@ -138,8 +139,8 @@ export function buildTitanInvocation(
   }
 
   // D-3: pin the worker's tool allowlist. Taken from the registry, never from
-  // the request, and always present — the worker treats its absence as
-  // "unrestricted", so an omitted variable would silently re-open the hole.
+  // the request, and always present. The worker treats its absence as
+  // "unrestricted", so an omitted variable would re-open the hole without a word.
   env[ALLOWED_TOOLS_ENV_VAR] = resolveAllowedTools(titan.mode).join(',')
   env[WRITABLE_PATHS_ENV_VAR] = titan.writablePaths.join(',')
   if (input.correlationId) {
@@ -228,7 +229,7 @@ export async function spawnPythonTitan(
           metadata: { mode: titan.mode, exitCode: -1, cancelled: true },
           passed: false,
           status: 'failed',
-          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run was cancelled' }],
+          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run cancelled' }],
         })
       }
     })
@@ -240,7 +241,7 @@ export async function spawnPythonTitan(
           metadata: { mode: titan.mode, exitCode: -1, cancelled: true },
           passed: false,
           status: 'failed',
-          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run was cancelled' }],
+          checks: [{ name: 'cancelled', passed: false, detail: 'Titan run cancelled' }],
         })
         return
       }
@@ -281,7 +282,7 @@ export async function spawnPythonTitan(
           metadata: { mode: titan.mode, exitCode: 0, stderr: stderr.trim() },
           passed: false,
           status: 'failed',
-          checks: [{ name: 'output', passed: false, detail: 'Titan exited successfully without producing a result' }],
+          checks: [{ name: 'output', passed: false, detail: 'Titan exited without producing a result' }],
         })
         return
       }
@@ -303,7 +304,7 @@ export async function spawnPythonTitan(
           return
         }
       } catch {
-        // Not JSON — return raw output
+        // Not JSON, so return the raw output
       }
 
       const intermediate = parsedWorkflowStatus(output)
@@ -333,7 +334,7 @@ export async function spawnPythonTitan(
  * One diagnostic line for a failed worker (D-4).
  *
  * A Python worker's stderr is often a full traceback, and the engine used to
- * forward it verbatim as the run's `output` — putting raw tracebacks on the
+ * forward it verbatim as the run's `output`, which puts raw tracebacks on the
  * CLI's stdout. The full text stays in `metadata.stderr`; this surfaces only
  * its last meaningful line (the exit code when stderr is empty).
  */
@@ -370,10 +371,10 @@ function parsedWorkflowStatus(output: string): IntermediateWorkflow | undefined 
 }
 
 /**
- * Why a run stopped short, and what the operator can do next.
+ * A run can stop short, and the operator needs to know what to do next.
  *
- * Without the draft location the operator is left with "an intermediate
- * workflow state" and no way to continue.
+ * Without the draft location the operator has "an intermediate workflow
+ * state" and no way to continue.
  */
 function intermediateDetail(intermediate: IntermediateWorkflow): string {
   const base = 'Titan returned an intermediate workflow state'
