@@ -10,11 +10,28 @@ import {
   VerificationGitRevision,
   VerificationResult,
   VerificationStatus,
+  VerificationToolchainProvenance,
+  VerificationWorkingTree,
 } from '../modes/types.js'
 import { parseGuardedCommand } from './tool-guard.js'
 
 const execFileAsync = promisify(execFile)
 const DEFAULT_TIMEOUT_MS = 120_000
+const TOOL_VERSION_PROBES: Record<string, string[][]> = {
+  cargo: [['cargo', '--version'], ['rustc', '--version']],
+  git: [['git', '--version']],
+  make: [['make', '--version']],
+  mypy: [['mypy', '--version']],
+  npm: [['npm', '--version'], ['node', '--version']],
+  pnpm: [['pnpm', '--version'], ['node', '--version']],
+  pytest: [['pytest', '--version']],
+  python: [['python', '--version']],
+  python3: [['python3', '--version']],
+  ruff: [['ruff', '--version']],
+  tsc: [['tsc', '--version'], ['node', '--version']],
+  uv: [['uv', '--version']],
+  vitest: [['vitest', '--version'], ['node', '--version']],
+}
 
 export interface VerifyOptions {
   workdir: string
@@ -70,7 +87,10 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
     })
     : await defaultCommands(options.workdir)
   const workdir = await realpath(options.workdir).catch(() => resolve(options.workdir))
-  const gitRevision = await captureGitRevision(workdir)
+  const [gitRevision, workingTree] = await Promise.all([
+    captureGitRevision(workdir),
+    captureWorkingTree(workdir),
+  ])
   const capturedAt = new Date().toISOString()
 
   for (const command of commands) {
@@ -131,11 +151,12 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
     effective: command.argv,
     ...(command.reason ? { reason: command.reason } : {}),
   }))
+  const toolchain = await captureToolchainVersions(commands, workdir, options)
 
   return {
     passed: checks.every(check => check.passed),
     checks,
-    provenance: { workdir, gitRevision, capturedAt, commands: commandProvenance },
+    provenance: { workdir, gitRevision, workingTree, capturedAt, commands: commandProvenance, toolchain },
   }
 }
 
@@ -150,6 +171,59 @@ async function captureGitRevision(workdir: string): Promise<VerificationGitRevis
     const detail = error instanceof Error ? error.message : String(error)
     return { status: 'unavailable', reason: detail.slice(0, 300) }
   }
+}
+
+async function captureWorkingTree(workdir: string): Promise<VerificationWorkingTree> {
+  try {
+    const { stdout } = await execFileAsync('git', [
+      '-C', workdir, 'status', '--porcelain=v1', '--untracked-files=normal',
+    ], {
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      timeout: 5_000,
+      maxBuffer: 1024 * 1024,
+    })
+    return { status: stdout.trim() ? 'dirty' : 'clean' }
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return { status: 'unavailable', reason: detail.slice(0, 300) }
+  }
+}
+
+async function captureToolchainVersions(
+  commands: VerificationCommand[],
+  workdir: string,
+  options: VerifyOptions,
+): Promise<VerificationToolchainProvenance[]> {
+  const probes = new Map<string, string[]>()
+  for (const command of commands) {
+    const executable = command.argv?.[0]
+    if (!executable) continue
+    for (const probe of TOOL_VERSION_PROBES[executable] ?? []) {
+      probes.set(probe[0], probe)
+    }
+  }
+
+  return Promise.all([...probes].map(async ([tool, argv]) => {
+    try {
+      const { stdout, stderr } = await runVerificationCommand(
+        argv,
+        workdir,
+        5_000,
+        options.rootDir,
+        options.sandbox !== false,
+      )
+      const version = (stdout || stderr).trim().split(/\r?\n/, 1)[0]?.slice(0, 200) ?? ''
+      return {
+        tool,
+        result: version
+          ? { status: 'available' as const, version }
+          : { status: 'unavailable' as const, reason: 'version command returned no output' },
+      }
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : String(error)
+      return { tool, result: { status: 'unavailable' as const, reason: detail.slice(0, 300) } }
+    }
+  }))
 }
 
 async function runVerificationCommand(

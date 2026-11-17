@@ -134,6 +134,19 @@ export type VerificationGitRevision =
   | { status: 'available'; commit: string }
   | { status: 'unavailable'; reason: string }
 
+export type VerificationWorkingTree =
+  | { status: 'clean' | 'dirty' }
+  | { status: 'unavailable'; reason: string }
+
+export type VerificationToolVersion =
+  | { status: 'available'; version: string }
+  | { status: 'unavailable'; reason: string }
+
+export interface VerificationToolchainProvenance {
+  tool: string
+  result: VerificationToolVersion
+}
+
 export interface VerificationCommandProvenance {
   name: string
   requested: string | null
@@ -144,8 +157,10 @@ export interface VerificationCommandProvenance {
 export interface VerificationProvenance {
   workdir: string
   gitRevision: VerificationGitRevision
+  workingTree?: VerificationWorkingTree
   capturedAt: string
   commands: VerificationCommandProvenance[]
+  toolchain?: VerificationToolchainProvenance[]
 }
 
 export interface VerificationResult {

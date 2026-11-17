@@ -97,20 +97,31 @@ describe('verification provenance', () => {
       execFileSync('git', ['-C', workdir, 'commit', '-q', '-m', 'fixture'])
       const revision = execFileSync('git', ['-C', workdir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
       const canonicalWorkdir = await realpath(workdir)
-      const requested = 'npm test -- --run'
+      const requested = 'python3 --version'
 
-      const result = await runVerifications({
+      const cleanResult = await runVerifications({
         workdir: canonicalWorkdir,
         sandbox: false,
         commands: [{ name: 'test', command: requested }],
       })
 
-      expect(result.provenance).toMatchObject({
+      expect(cleanResult.provenance).toMatchObject({
         workdir: canonicalWorkdir,
         gitRevision: { status: 'available', commit: revision },
-        commands: [{ name: 'test', requested, effective: ['npm', 'test', '--', '--run'] }],
+        workingTree: { status: 'clean' },
+        commands: [{ name: 'test', requested, effective: ['python3', '--version'] }],
+        toolchain: [{ tool: 'python3', result: { status: 'available' } }],
       })
-      expect(Number.isNaN(Date.parse(result.provenance?.capturedAt ?? ''))).toBe(false)
+      expect(Number.isNaN(Date.parse(cleanResult.provenance?.capturedAt ?? ''))).toBe(false)
+      expect(validateVerificationResult(cleanResult).provenance?.workingTree?.status).toBe('clean')
+
+      await writeFile(join(workdir, 'tracked.txt'), 'modified\n')
+      const dirtyResult = await runVerifications({
+        workdir: canonicalWorkdir,
+        sandbox: false,
+        commands: [{ name: 'test', command: requested }],
+      })
+      expect(dirtyResult.provenance?.workingTree).toEqual({ status: 'dirty' })
     } finally {
       await rm(workdir, { recursive: true, force: true })
     }
@@ -127,12 +138,14 @@ describe('verification provenance', () => {
 
       expect(result.provenance?.workdir).toBe(await realpath(workdir))
       expect(result.provenance?.gitRevision.status).toBe('unavailable')
+      expect(result.provenance?.workingTree?.status).toBe('unavailable')
       expect(result.provenance?.commands).toEqual([{
         name: 'refused',
         requested: 'npm test && whoami',
         effective: null,
         reason: expect.stringContaining('Refused'),
       }])
+      expect(result.provenance?.toolchain).toEqual([])
     } finally {
       await rm(workdir, { recursive: true, force: true })
     }

@@ -54,6 +54,10 @@ export const VerificationProvenanceSchema = z.object({
     z.object({ status: z.literal('available'), commit: z.string().regex(/^[0-9a-f]{40,64}$/i) }),
     z.object({ status: z.literal('unavailable'), reason: z.string() }),
   ]),
+  workingTree: z.discriminatedUnion('status', [
+    z.object({ status: z.enum(['clean', 'dirty']) }),
+    z.object({ status: z.literal('unavailable'), reason: z.string() }),
+  ]).optional(),
   capturedAt: z.string().datetime({ offset: true }),
   commands: z.array(z.object({
     name: z.string(),
@@ -61,6 +65,13 @@ export const VerificationProvenanceSchema = z.object({
     effective: z.array(z.string()).nullable(),
     reason: z.string().optional(),
   })),
+  toolchain: z.array(z.object({
+    tool: z.string(),
+    result: z.discriminatedUnion('status', [
+      z.object({ status: z.literal('available'), version: z.string() }),
+      z.object({ status: z.literal('unavailable'), reason: z.string() }),
+    ]),
+  })).optional(),
 })
 
 export const VerificationResultSchema = z.object({
