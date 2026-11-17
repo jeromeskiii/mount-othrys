@@ -232,11 +232,49 @@ othrys/src/othrys/config.py:6:19: [em-dash] em dash: the default model — used 
 
 ---
 
+## F-5 — The Stop-Slop gate now runs in CI
+
+The stop-slop gate was the only check in `check-all.sh` that never ran in CI,
+because the rulebook lives in another repository. That repository published no
+release of the linter: `main` carried only `scripts/verify.sh`, and the linter
+itself existed on an unpublished branch. A gate that only runs on one machine is
+not a gate.
+
+**The change.** The linter is vendored as a pinned snapshot under
+`vendor/stop-slop`, with the MIT licence and a `PROVENANCE.md` that records the
+upstream commit, the date, and how to refresh the copy. The upstream project
+remains the source of truth for the rulebook; the vendored copy is a version
+that this repository can check against.
+
+The gate searches for a linter in a fixed order and prints the one it used:
+`$STOP_SLOP_LINT`, then a sibling checkout, then the vendored copy. CI pins
+`STOP_SLOP_LINT` to the vendored copy, so a CI run and a local run against that
+copy check the same rules, and a local run that picks up a newer upstream is
+visible in the log rather than silent.
+
+A new `stop-slop` CI job runs the gate with no network access and no secret.
+
+**Evidence.** The gate runs on a checkout with no sibling stop-slop and no
+environment variable, and reports the linter it used:
+
+```
+linter: <repo>/vendor/stop-slop/scripts/lint.py
+PASS: stop-slop audit passed (10 target files + engine and Python prose, 0 violations)
+```
+
+With the vendored copy removed the gate says `NOT RUN` rather than passing a
+check it did not run. The pytest mirror now executes instead of skipping, so the
+gate is no longer a no-op in any environment.
+
+---
+
 ## Residual risks
 
 - The Stop-Slop gate now reaches the engine's prose and the Python packages'
-  prose through extractors. The package READMEs and the `.toml` metadata stay
-  outside the gate.
+  prose through extractors, and runs in CI against the linter pinned under
+  `vendor/stop-slop`. The package READMEs and the `.toml` metadata stay
+  outside the gate, and a newer upstream rulebook only reaches this repository
+  when the pinned copy is refreshed.
 - The Python command guard implements no blocked-pattern list, so the parity fixture covers only
   the cases it lists.
 - The Linux bubblewrap path is covered by the trial runner's availability check and by the CI

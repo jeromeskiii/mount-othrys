@@ -276,9 +276,10 @@ on Linux, live model provider key availability for end-to-end reasoning, compile
 build-script execution boundaries inside complex polyglot workspaces, and the fact
 that the Stop-Slop gate reads the engine's and the packages' prose through an
 extractor rather than the source itself. The package READMEs and the `.toml`
-metadata stay outside the gate. The gate also needs the stop-slop linter, which
-lives outside this repository, so on a machine or a CI runner without it the check
-reports NOT RUN rather than a pass.
+metadata stay outside the gate. The rulebook itself lives in another project: a
+pinned copy sits under `vendor/stop-slop`, so the gate runs everywhere, but a
+newer upstream rulebook reaches this repository only after somebody refreshes
+that copy.
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
 tools, while native provider requests honor the persisted engine token budget. Worker subprocesses
@@ -311,7 +312,7 @@ Full Mount Othrys gate: **PASS** (12/12 steps, exit 0).
 - Declared policy against the enforced boundary: **PASS** (145 lines).
 - Security posture (Jarvis-05): **PASS** (no HIGH secret findings).
 - Stop-Slop prompt and prose gate: **PASS** (10 target files plus the engine's and the
-  packages' prose, 0 violations).
+  packages' prose, 0 violations). Runs in CI as well, against the pinned linter.
 - Boundary trials: **PASS** (5 probes, 18 checks, 0 skipped).
 
 Runtime, against a live provider and a live sandbox:

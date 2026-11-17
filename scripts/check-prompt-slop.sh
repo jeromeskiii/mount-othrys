@@ -21,13 +21,19 @@ TARGETS=(
   "$ROOT_DIR/.agents/skills/performance-review/SKILL.md"
 )
 
+# The linter is searched for in this order, and the one that gets used is
+# printed, so a local run and a CI run that check different rules are visible
+# rather than silent:
+#   1. $STOP_SLOP_LINT, for testing against a newer upstream
+#   2. a sibling checkout of the upstream repository
+#   3. the pinned copy vendored under vendor/stop-slop
 LINTER=""
 if [ -n "${STOP_SLOP_LINT:-}" ] && [ -f "${STOP_SLOP_LINT}" ]; then
   LINTER="${STOP_SLOP_LINT}"
 elif [ -f "$ROOT_DIR/../stop-slop/scripts/lint.py" ]; then
   LINTER="$ROOT_DIR/../stop-slop/scripts/lint.py"
-elif [ -f "$HOME/Projects & Builds/stop-slop/scripts/lint.py" ]; then
-  LINTER="$HOME/Projects & Builds/stop-slop/scripts/lint.py"
+elif [ -f "$ROOT_DIR/vendor/stop-slop/scripts/lint.py" ]; then
+  LINTER="$ROOT_DIR/vendor/stop-slop/scripts/lint.py"
 fi
 
 not_run() {
@@ -36,8 +42,10 @@ not_run() {
 }
 
 if [ -z "$LINTER" ]; then
-  not_run 'stop-slop linter is not installed; set STOP_SLOP_LINT to scripts/lint.py to enable this gate'
+  not_run 'no stop-slop linter found; the pinned copy under vendor/stop-slop is missing'
 fi
+
+echo "linter: $LINTER"
 
 python3 "$LINTER" "${TARGETS[@]}"
 

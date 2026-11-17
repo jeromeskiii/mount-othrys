@@ -25,7 +25,7 @@ Verification:
   command_policy_parity: PASS (26 cases)
   routing_parity: PASS (7 entries, 23 golden examples)
   security_posture: PASS (Jarvis-05 posture and secrets checks clean)
-  stop_slop: PASS (10 target files plus the engine's and the packages' prose, 0 violations)
+  stop_slop: PASS (10 target files plus the engine's and the packages' prose, 0 violations; pinned linter under vendor/stop-slop)
   runtime: PASS (7 of 7 Titans answered; 6 finished, Coeus returned its interview draft)
 
 Risk: medium / the runtime paths that failed are fixed and re-verified end to end

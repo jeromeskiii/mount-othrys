@@ -191,6 +191,27 @@ jobs:
           echo "::warning::The security posture gate did not run: Jarvis-05 is not installed. This job verified no secrets."
           echo "::notice::Set the JARVIS_SOURCE repository variable to enable this check."
 
+  stop-slop:
+    name: Stop-Slop (prose gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The linter is vendored under vendor/stop-slop, so this job needs no
+      # network and no secret. It is pinned to that copy so a CI run and a
+      # local run against the same copy check the same rules. The upstream
+      # rulebook is the source of truth; vendor/stop-slop/PROVENANCE.md
+      # records the pinned commit.
+      - name: Run the Stop-Slop gate
+        env:
+          STOP_SLOP_LINT: ${{ github.workspace }}/vendor/stop-slop/scripts/lint.py
+        run: bash scripts/check-prompt-slop.sh
+
   boundary-trials:
     name: Boundary trials (adversarial probes)
     runs-on: ubuntu-latest
