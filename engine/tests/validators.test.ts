@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest'
+import { formatValidationError, validateVerificationResult } from '../src/validation/validators'
+
+describe('validation contracts', () => {
+  it('keeps accepting legacy verification records without provenance', () => {
+    expect(validateVerificationResult({
+      passed: true,
+      checks: [{ name: 'legacy', passed: true, detail: 'ok' }],
+    })).toEqual({
+      passed: true,
+      checks: [{ name: 'legacy', passed: true, detail: 'ok' }],
+    })
+  })
+
+  it('formats Zod v4 validation issues with their field path', () => {
+    let error: unknown
+    try {
+      validateVerificationResult({ passed: true, checks: [{ name: 1, passed: true, detail: 'ok' }] })
+    } catch (caught) {
+      error = caught
+    }
+
+    expect(formatValidationError(error)).toContain('checks.0.name:')
+  })
+})
