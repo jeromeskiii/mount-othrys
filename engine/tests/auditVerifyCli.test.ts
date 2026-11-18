@@ -54,4 +54,57 @@ describe('audit-verify command', () => {
     expect(failed, 'a tampered trail must exit non-zero').toBe(true)
     expect(stderr).toContain('audit trail is broken at entry 1')
   })
+
+  it('exits non-zero when the trail diverges from the checkpoint outside the workdir', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'othrys-audit-cli-'))
+    const baseDir = await mkdtemp(join(tmpdir(), 'othrys-checkpoint-store-'))
+
+    const { AuditTrail, hashAuditEntry } = await import('../src/storage/AuditTrail')
+    const { AuditCheckpoint } = await import('../src/storage/AuditCheckpoint')
+    const checkpoint = new AuditCheckpoint(root, { baseDir })
+    const audit = new AuditTrail(root, checkpoint)
+    const first = await audit.append({ subject: 'a', action: 'run.started', operator: 'cli' })
+    const second = await audit.append({ subject: 'b', action: 'run.completed', operator: 'cli' })
+
+    // Replace the trail with a self-consistent chain that says something else.
+    const rewritten = [
+      {
+        subject: first.subject,
+        action: first.action,
+        operator: first.operator,
+        correlationId: first.correlationId,
+        at: first.at,
+        previousHash: 'genesis',
+      },
+      {
+        subject: 'x',
+        action: 'run.completed',
+        operator: 'cli',
+        correlationId: 'x',
+        at: second.at,
+        previousHash: '',
+      },
+    ]
+    rewritten[1].previousHash = hashAuditEntry(rewritten[0])
+    const lines = rewritten
+      .map(entry => JSON.stringify({ ...entry, hash: hashAuditEntry(entry) }))
+      .join('\n')
+    await writeFile(join(root, '.sisyphus', 'audit.jsonl'), `${lines}\n`, 'utf8')
+
+    let failed = false
+    let stderr = ''
+    try {
+      execFileSync('node', ['dist/cli.js', 'audit-verify', '--workdir', root], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: { ...process.env, OTHRYS_AUDIT_CHECKPOINT_DIR: baseDir },
+      })
+    } catch (error) {
+      failed = true
+      stderr = String((error as { stderr?: Buffer }).stderr ?? '')
+    }
+
+    expect(failed, 'a rewritten trail must exit non-zero').toBe(true)
+    expect(stderr).toContain('diverges from the checkpoint at entry 1')
+  })
 })

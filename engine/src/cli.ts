@@ -12,6 +12,7 @@ import { TitanAdapter } from './adapters/types.js'
 import { loadConfig, readConfigFile, resolveVenvs, configPath, writeConfigFile } from './config.js'
 import { FileRunJournal } from './storage/RunJournal.js'
 import { AuditTrail } from './storage/AuditTrail.js'
+import { AuditCheckpoint, checkpointsEnabled } from './storage/AuditCheckpoint.js'
 
 const program = new Command()
 
@@ -298,6 +299,8 @@ runsCmd
  * The run journal records what a run is; the trail records what happened and
  * who caused it. This command is how an operator tells the difference between
  * a trail that is intact and a trail that somebody edited, reordered, or cut.
+ * It also compares the trail with the checkpoint outside the workdir, which catches a
+ * wholesale rewrite of the trail with a recomputed chain.
  */
 program
   .command('audit-verify')
@@ -305,16 +308,26 @@ program
   .option('--workdir <dir>', 'working directory', '.')
   .option('--json', 'output as JSON')
   .action(async (opts: { workdir?: string; json?: boolean }) => {
-    const trail = new AuditTrail(resolveWorkdir(opts.workdir))
+    const workdir = resolveWorkdir(opts.workdir)
+    const trail = new AuditTrail(workdir)
     const result = await trail.verify()
+    const checkpoint = await new AuditCheckpoint(workdir).compare(await trail.read())
+    const valid = result.valid && checkpoint.status !== 'diverged'
     if (opts.json) {
-      console.log(JSON.stringify(result, null, 2))
+      console.log(JSON.stringify({ ...result, valid, checkpoint }, null, 2))
     } else if (result.valid) {
       console.log(`audit trail verified: ${result.entries} entr${result.entries === 1 ? 'y' : 'ies'}`)
     } else {
       console.error(`audit trail is broken at entry ${result.breakIndex}: ${result.breakReason}`)
     }
-    process.exitCode = result.valid ? 0 : 1
+    if (checkpoint.status === 'diverged') {
+      console.error(`audit trail diverges from the checkpoint at entry ${checkpoint.index}: ${checkpoint.reason}`)
+    } else if (checkpoint.status === 'match' && checkpoint.entries < checkpoint.trailEntries) {
+      console.log(`audit checkpoint holds ${checkpoint.entries} of ${checkpoint.trailEntries} entries`)
+    } else if (!opts.json && checkpoint.status === 'missing' && result.entries > 0) {
+      console.warn('audit checkpoint is missing; the trail has no independent checkpoint')
+    }
+    process.exitCode = valid ? 0 : 1
   })
 
 /**
@@ -396,6 +409,16 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
   return adapters
 }
 
+/**
+ * The checkpoint for a workdir, when the operator left checkpoints on.
+ *
+ * The copy lives outside the target, so a rewrite of the target's trail cannot
+ * change it.
+ */
+function checkpointFor(workdir: string): AuditCheckpoint | undefined {
+  return checkpointsEnabled() ? new AuditCheckpoint(workdir) : undefined
+}
+
 async function createWorkflowRunner(workdir: string): Promise<{
   config: ReturnType<typeof loadConfig>
   runner: WorkflowRunner
@@ -405,7 +428,7 @@ async function createWorkflowRunner(workdir: string): Promise<{
   const adapters = buildAdapters(config, venvs)
   const journal = new FileRunJournal(workdir)
   await journal.reconcileInterrupted()
-  const auditTrail = new AuditTrail(workdir)
+  const auditTrail = new AuditTrail(workdir, checkpointFor(workdir))
   return {
     config,
     runner: new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir, journal, auditTrail }),

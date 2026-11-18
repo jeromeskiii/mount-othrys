@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { chmod, mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { AuditCheckpoint } from './AuditCheckpoint.js'
 
 /**
  * The recorded facts about one audited action.
@@ -67,9 +68,11 @@ export function hashAuditEntry(entry: Omit<AuditEntry, 'hash'>): string {
  */
 export class AuditTrail {
   private readonly file: string
+  private readonly checkpoint?: AuditCheckpoint
 
-  constructor(rootDir: string) {
+  constructor(rootDir: string, checkpoint?: AuditCheckpoint) {
     this.file = join(rootDir, '.sisyphus', 'audit.jsonl')
+    this.checkpoint = checkpoint
   }
 
   /** The path the trail lives at. */
@@ -107,6 +110,12 @@ export class AuditTrail {
       const entry: AuditEntry = { ...content, hash: hashAuditEntry(content) }
       await writeFile(this.file, `${JSON.stringify(entry)}\n`, { flag: 'a', mode: 0o600 })
       await chmod(this.file, 0o600)
+      if (this.checkpoint) {
+        // The checkpoint is a second copy. A failure to write it must not lose
+        // the entry the trail already holds, and `audit-verify` reports a
+        // checkpoint that fell behind.
+        await this.checkpoint.append(entry, entries).catch(() => {})
+      }
       return entry
     })
   }

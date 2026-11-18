@@ -155,6 +155,26 @@ network access, which the platform sandbox enforces; the effective posture is re
 The default keeps egress, because provider calls need it. The sandbox cannot narrow egress to the
 provider endpoint on any supported platform, so the residual risk stays for runs that allow egress.
 
+## Audit checkpoint — a copy of the chain outside the target
+
+The hash-chained trail inside the workdir proves that nobody edited it in place. It cannot prove
+that nobody replaced the whole file and recomputed the chain, because a recomputed chain is as
+self-consistent as the original one.
+
+Every audit entry is now also copied to a checkpoint under `~/.mount-othrys/audit-checkpoints/`,
+keyed by the target path. The copy sits outside the target workdir, so rewriting the target's
+trail cannot change it. `mount-othrys audit-verify` compares the two and exits non-zero when they
+disagree, naming the entry where they diverge.
+
+**Evidence.** `engine/tests/auditCheckpoint.test.ts` replaces a trail with a recomputed chain that
+passes the trail's own verification, and the comparison reports the divergence at the changed
+entry; a trail cut short is reported as holding fewer entries than the checkpoint. The CLI path
+is covered by `engine/tests/auditVerifyCli.test.ts`.
+
+The checkpoint is a copy on the same account, so it raises the cost of a rewrite rather than
+making one impossible. `OTHRYS_AUDIT_CHECKPOINT=off` turns the copy off for a run that must not
+write outside its workdir.
+
 Default Python compilation now discovers every eligible `.py` file under the target, excluding
 only the existing tool and build directories. It no longer stops after a fixed sample. Audit
 persistence failures remain non-fatal to the workflow and emit the dedicated `audit:error` event

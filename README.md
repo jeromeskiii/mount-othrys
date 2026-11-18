@@ -359,8 +359,9 @@ Remaining risks are:
   every nested dependency. Version probes run outside the OS sandbox, because each sandboxed
   command adds seconds to a verification. Treat the records as local evidence rather than
   reproducible proof.
-- The local hash-chained audit trail detects ordinary edits and truncation, but has no
-  independent external checkpoint against a full rewrite and recomputation of the chain.
+- The local hash-chained audit trail detects ordinary edits and truncation. A checkpoint copy
+  outside the target workdir also detects a wholesale rewrite of the trail with a recomputed chain,
+  but the checkpoint lives in the same user's account, so it is not independent of that account.
 - The Stop-Slop gate reads extracted engine and package prose rather than every
   source file. Package READMEs and `.toml` metadata remain outside the gate. The
   repository pins its rulebook under `vendor/stop-slop`, so upstream refreshes
@@ -375,6 +376,11 @@ write (`RLIMIT_FSIZE`), `OTHRYS_MAX_CPU_SEC` caps its CPU time (`RLIMIT_CPU`),
 accepts it). Local run journals live under
 `<workdir>/.sisyphus/runs/`, and every execution appends to a hash-chained audit log at
 `<workdir>/.sisyphus/audit.jsonl` with request correlation IDs, verified by `mount-othrys audit-verify`.
+Each entry is also copied to a checkpoint under `~/.mount-othrys/audit-checkpoints/`, outside the
+target workdir, so a rewrite of the target's trail cannot hide from the comparison.
+`mount-othrys audit-verify` reports that comparison and exits non-zero when the trail and the
+checkpoint disagree. Set `OTHRYS_AUDIT_CHECKPOINT_DIR` to keep the checkpoints elsewhere, or
+`OTHRYS_AUDIT_CHECKPOINT=off` to turn them off.
 
 [`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) documents repository remediations with
 evidence and residual risks. The report covers engine context propagation, a single canonical
