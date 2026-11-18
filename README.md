@@ -188,6 +188,10 @@ npm run setup
 the TypeScript package dependencies, and builds the engine. The direct equivalent is
 `bash setup.sh`.
 
+[`docs/MOUNT-OTHRYS-SETUP.md`](docs/MOUNT-OTHRYS-SETUP.md) is the operator guide for driving a
+target project with the engine: provider configuration, the command surface, the event
+vocabulary, the boundary, and the troubleshooting table.
+
 Runtime note: Python Titan workers, their tool subprocesses, and target verification use macOS
 Seatbelt or Linux bubblewrap (`bwrap`); if the platform sandbox is unavailable, those operations
 fail closed. The engine limits worker writes to each Titan's declared roots and filters inherited
@@ -350,6 +354,9 @@ Remaining risks are:
   prove live model execution.
 - Target runs write durable evidence to `<workdir>/.sisyphus/`. Treat these run
   journals and audit records as expected harness files when reviewing target changes.
+- Python Titan `tool:start` events include the full tool argument object, which can contain
+  target project data; `tool:complete` carries up to 300 output characters. EventBus consumers
+  should treat these payloads as sensitive and avoid persisting or displaying them by default.
 - Verification records capture the canonical workdir, Git HEAD when available, capture time,
   worktree state, hashes for recognized lockfiles, tool versions, and requested/effective
   verification commands. The lockfile scan covers the target root and workspace directories up to

@@ -65,6 +65,34 @@ describe('ModeEngine', () => {
     expect(events).toEqual(['route:start', 'route:complete', 'workflow:complete'])
   })
 
+  it('forwards tool events from adapters through the engine event bus', async () => {
+    const toolEvents: unknown[] = []
+    const eventBus = new EventBus()
+    eventBus.on('tool:start', event => toolEvents.push({ type: 'tool:start', ...event }))
+    eventBus.on('tool:complete', event => toolEvents.push({ type: 'tool:complete', ...event }))
+    const adapter: TitanAdapter = {
+      name: 'Event-producing Talos',
+      mode: TitanMode.TALOS,
+      async execute(input: TitanInput): Promise<TitanOutput> {
+        input.onToolEvent?.({ type: 'tool:start', tool: 'read', input: { path: 'README.md' } })
+        input.onToolEvent?.({ type: 'tool:complete', tool: 'read', success: true, output: 'contents' })
+        return { output: 'done', metadata: {}, passed: true, checks: [] }
+      },
+    }
+    const engine = new ModeEngine({
+      adapters: new Map([[TitanMode.TALOS, adapter]]),
+      eventBus,
+      rootDir: process.cwd(),
+    })
+
+    await engine.run('inspect')
+
+    expect(toolEvents).toEqual([
+      { type: 'tool:start', tool: 'read', input: { path: 'README.md' } },
+      { type: 'tool:complete', tool: 'read', success: true, output: 'contents' },
+    ])
+  })
+
   it('uses explicit titan override', async () => {
     const adapters = new Map<string, TitanAdapter>([
       [TitanMode.TALOS, new FakeAdapter()],

@@ -161,6 +161,34 @@ describe('engine context propagation (MF-1)', () => {
     })
   })
 
+  it('forwards streamed Python worker tool events without adding them to stderr', async () => {
+    const script = join(sandbox, 'tool-events.sh')
+    const prefix = `${String.fromCharCode(30)}OTHRYS_TOOL_EVENT:`
+    const events = [
+      { type: 'tool:start', tool: 'read', input: { path: 'README.md' } },
+      { type: 'tool:complete', tool: 'read', success: true, output: 'contents' },
+    ]
+    writeFileSync(script, [
+      '#!/bin/sh',
+      ...events.map(event => `printf '%s\\n' '${prefix}${JSON.stringify(event)}' >&2`),
+      `printf '%s' '{"output":"worker completed","passed":true}'`,
+    ].join('\n'), 'utf8')
+    chmodSync(script, 0o755)
+    const received: unknown[] = []
+    const titan: TitanConfig = { ...talos, pythonBinary: script }
+    const result = await spawnPythonTitan(
+      titan,
+      { ...routed, workdir: sandbox, onToolEvent: event => received.push(event) },
+      '/repo',
+      {},
+      {},
+    )
+
+    expect(result.passed).toBe(true)
+    expect(received).toEqual(events)
+    expect(result.metadata.stderr).toBeUndefined()
+  })
+
   it('fails closed when a worker exits successfully without producing output', async () => {
     const script = join(sandbox, 'empty-response.sh')
     writeFileSync(script, '#!/bin/sh\nexit 0\n', 'utf8')

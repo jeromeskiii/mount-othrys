@@ -4,9 +4,11 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable, TextIO
 
 
 class SandboxUnavailableError(RuntimeError):
@@ -117,6 +119,7 @@ def run_isolated(
     max_cpu_seconds: int | None = None,
     max_file_size_bytes: int | None = None,
     allow_network: bool = False,
+    on_stderr_line: Callable[[str], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a command under OS-level isolation.
 
@@ -136,6 +139,7 @@ def run_isolated(
             max_cpu_seconds=max_cpu_seconds,
             max_file_size_bytes=max_file_size_bytes,
             allow_network=allow_network,
+            on_stderr_line=on_stderr_line,
         )
     if sys.platform != "darwin":
         raise SandboxUnavailableError(f"Refused: isolation is unavailable on platform '{sys.platform}'")
@@ -198,8 +202,22 @@ def run_isolated(
         max_file_size_bytes=max_file_size_bytes,
     )
 
+    command = (
+        sandbox_exec, "-p",
+        _seatbelt_profile(resolved_workdir, child_paths, roots, allow_network),
+        str(executable_path), *argv[1:],
+    )
+    if on_stderr_line:
+        return _run_with_stderr_callback(
+            command,
+            cwd=str(resolved_workdir),
+            timeout=timeout,
+            env=env,
+            preexec_fn=lambda: apply_resource_limits(limits),
+            on_stderr_line=on_stderr_line,
+        )
     return subprocess.run(
-        (sandbox_exec, "-p", _seatbelt_profile(resolved_workdir, child_paths, roots, allow_network), str(executable_path), *argv[1:]),
+        command,
         capture_output=True,
         text=True,
         cwd=str(resolved_workdir),
@@ -207,6 +225,64 @@ def run_isolated(
         env=env,
         preexec_fn=lambda: apply_resource_limits(limits),
     )
+
+
+def _run_with_stderr_callback(
+    argv: Sequence[str],
+    *,
+    cwd: str,
+    timeout: int,
+    env: Mapping[str, str] | None,
+    preexec_fn: Callable[[], None],
+    on_stderr_line: Callable[[str], None],
+) -> subprocess.CompletedProcess[str]:
+    process = subprocess.Popen(
+        argv,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+        preexec_fn=preexec_fn,
+    )
+    assert process.stdout is not None
+    assert process.stderr is not None
+    stdout: list[str] = []
+    stderr: list[str] = []
+
+    def collect(stream: TextIO, output: list[str], forward: bool = False) -> None:
+        for line in iter(stream.readline, ""):
+            output.append(line)
+            if forward:
+                try:
+                    on_stderr_line(line)
+                except Exception:
+                    pass
+        stream.close()
+
+    readers = [
+        threading.Thread(target=collect, args=(process.stdout, stdout), daemon=True),
+        threading.Thread(target=collect, args=(process.stderr, stderr, True), daemon=True),
+    ]
+    for reader in readers:
+        reader.start()
+    try:
+        returncode = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        process.kill()
+        process.wait()
+        for reader in readers:
+            reader.join()
+        raise subprocess.TimeoutExpired(
+            argv,
+            timeout,
+            output="".join(stdout),
+            stderr="".join(stderr),
+        ) from error
+    for reader in readers:
+        reader.join()
+    return subprocess.CompletedProcess(argv, returncode, "".join(stdout), "".join(stderr))
 
 
 def _seatbelt_profile(
@@ -277,6 +353,7 @@ def _run_bwrap_isolated(
     max_cpu_seconds: int | None = None,
     max_file_size_bytes: int | None = None,
     allow_network: bool = False,
+    on_stderr_line: Callable[[str], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     bwrap = shutil.which("bwrap")
     if bwrap is None:
@@ -330,6 +407,15 @@ def _run_bwrap_isolated(
         max_file_size_bytes=max_file_size_bytes,
     )
 
+    if on_stderr_line:
+        return _run_with_stderr_callback(
+            bwrap_cmd,
+            cwd=str(resolved_workdir),
+            timeout=timeout,
+            env=env,
+            preexec_fn=lambda: apply_resource_limits(limits),
+            on_stderr_line=on_stderr_line,
+        )
     return subprocess.run(
         bwrap_cmd,
         capture_output=True,

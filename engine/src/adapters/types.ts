@@ -7,7 +7,12 @@ export interface TitanInput {
   session?: string
   signal?: AbortSignal
   correlationId?: string
+  onToolEvent?: (event: TitanToolEvent) => void
 }
+
+export type TitanToolEvent =
+  | { type: 'tool:start'; tool: string; input: unknown }
+  | { type: 'tool:complete'; tool: string; success: boolean; output: string }
 
 export interface TitanOutput {
   output: string

@@ -20,6 +20,8 @@ export interface PythonBridgeOptions {
 /** The Python Titans that can import each other, in dependency order. */
 export const SIBLING_TITAN_DIRS = ['atlas', 'coeus', 'iapetus', 'talos', 'kronos'] as const
 const SHARED_SOURCE_DIR = resolve(import.meta.dirname, '../../../othrys/src')
+const TOOL_EVENT_STREAM_ENV = 'OTHRYS_EVENT_STREAM'
+const TOOL_EVENT_PREFIX = '\x1eOTHRYS_TOOL_EVENT:'
 
 const INHERITED_WORKER_ENV = [
   'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'TZ', 'VIRTUAL_ENV',
@@ -154,6 +156,7 @@ export function buildTitanInvocation(
   // "unrestricted", so an omitted variable would re-open the hole without a word.
   env[ALLOWED_TOOLS_ENV_VAR] = resolveAllowedTools(titan.mode).join(',')
   env[WRITABLE_PATHS_ENV_VAR] = titan.writablePaths.join(',')
+  if (input.onToolEvent) env[TOOL_EVENT_STREAM_ENV] = '1'
   if (input.correlationId) {
     env.OTHRYS_CORRELATION_ID = input.correlationId
   }
@@ -202,6 +205,7 @@ export async function spawnPythonTitan(
   return new Promise((resolveResult) => {
     let stdout = ''
     let stderr = ''
+    let stderrLineBuffer = ''
     let timedOut = false
     let cancelled = false
     let settled = false
@@ -244,7 +248,9 @@ export async function spawnPythonTitan(
     })
 
     proc.stderr?.on('data', (chunk) => {
-      stderr += chunk.toString()
+      const lines = (stderrLineBuffer + chunk.toString()).split('\n')
+      stderrLineBuffer = lines.pop() ?? ''
+      for (const line of lines) captureStderrLine(line)
     })
 
     proc.on('error', (err) => {
@@ -269,6 +275,10 @@ export async function spawnPythonTitan(
     })
 
     proc.on('close', (exitCode, signal) => {
+      if (stderrLineBuffer) {
+        captureStderrLine(stderrLineBuffer)
+        stderrLineBuffer = ''
+      }
       if (cancelled) {
         finish({
           output: 'Titan run cancelled',
@@ -361,6 +371,33 @@ export async function spawnPythonTitan(
         checks: [],
       })
     })
+
+    function captureStderrLine(line: string): void {
+      if (line.startsWith(TOOL_EVENT_PREFIX) && input.onToolEvent) {
+        try {
+          const event = JSON.parse(line.slice(TOOL_EVENT_PREFIX.length)) as Record<string, unknown>
+          if (event.type === 'tool:start' && typeof event.tool === 'string') {
+            input.onToolEvent({ type: 'tool:start', tool: event.tool, input: event.input })
+            return
+          }
+          if (event.type === 'tool:complete'
+            && typeof event.tool === 'string'
+            && typeof event.success === 'boolean'
+            && typeof event.output === 'string') {
+            input.onToolEvent({
+              type: 'tool:complete',
+              tool: event.tool,
+              success: event.success,
+              output: event.output,
+            })
+            return
+          }
+        } catch {
+          // A malformed or unhandled telemetry line remains ordinary stderr.
+        }
+      }
+      stderr += `${line}\n`
+    }
   })
 }
 

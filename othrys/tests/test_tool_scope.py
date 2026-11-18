@@ -9,6 +9,7 @@ silently falling back to "everything".
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,37 @@ def test_blank_grant_reaches_dispatcher_as_no_tools(
     assert is_error
     assert "tool not permitted" in output
     assert not (tmp_path / "should-not-exist.txt").exists()
+
+
+def test_dispatcher_emits_tool_events_only_when_engine_requests_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("OTHRYS_EVENT_STREAM", raising=False)
+    dispatcher = make_dispatcher(ToolContext(workdir=tmp_path))
+    output, is_error = dispatcher("list_dir", {"path": "."})
+    assert not is_error
+    assert output
+    assert capsys.readouterr().err == ""
+
+    monkeypatch.setenv("OTHRYS_EVENT_STREAM", "1")
+    output, is_error = dispatcher("list_dir", {"path": "."})
+    events = [
+        line.removeprefix("\x1eOTHRYS_TOOL_EVENT:")
+        for line in capsys.readouterr().err.split("\n")
+        if line
+    ]
+
+    assert not is_error
+    assert output
+    assert [json.loads(event) for event in events] == [
+        {"type": "tool:start", "tool": "list_dir", "input": {"path": "."}},
+        {
+            "type": "tool:complete",
+            "tool": "list_dir",
+            "success": True,
+            "output": output[:300],
+        },
+    ]
 
 
 def test_grant_narrows_the_package_default(monkeypatch: pytest.MonkeyPatch) -> None:

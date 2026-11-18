@@ -7,6 +7,8 @@ from pathlib import Path
 
 from .sandbox import SandboxUnavailableError, run_isolated, safe_env
 
+_TOOL_EVENT_PREFIX = "\x1eOTHRYS_TOOL_EVENT:"
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run one argv through the Othrys OS sandbox")
@@ -42,13 +44,22 @@ def main() -> int:
         write_paths = tuple(resolved_paths)
 
     try:
+        child_env = safe_env(allowed_extra=args.pass_env)
+        stream_tool_events = child_env.get("OTHRYS_EVENT_STREAM") == "1"
+
+        def forward_tool_event(line: str) -> None:
+            if stream_tool_events and line.startswith(_TOOL_EVENT_PREFIX):
+                sys.stderr.write(line)
+                sys.stderr.flush()
+
         result = run_isolated(
             tuple(command),
             workdir=args.workdir,
             timeout=args.timeout,
-            env=safe_env(allowed_extra=args.pass_env),
+            env=child_env,
             write_paths=write_paths,
             allow_network=args.allow_network,
+            on_stderr_line=forward_tool_event if stream_tool_events else None,
         )
     except SandboxUnavailableError as error:
         print(str(error), file=sys.stderr)
@@ -63,7 +74,14 @@ def main() -> int:
     if result.stdout:
         sys.stdout.write(result.stdout)
     if result.stderr:
-        sys.stderr.write(result.stderr)
+        if stream_tool_events:
+            normal_stderr = [
+                line for line in result.stderr.split("\n")
+                if not line.startswith(_TOOL_EVENT_PREFIX)
+            ]
+            sys.stderr.write("\n".join(normal_stderr))
+        else:
+            sys.stderr.write(result.stderr)
     return result.returncode
 
 

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Final
@@ -214,26 +216,44 @@ def tool_specs(ctx: ToolContext | None = None) -> list[dict[str, Any]]:
 
 def make_dispatcher(ctx: ToolContext) -> Callable[[str, dict[str, Any]], tuple[str, bool]]:
     def dispatch(name: str, args: dict[str, Any]) -> tuple[str, bool]:
+        _emit_tool_event({"type": "tool:start", "tool": name, "input": args})
         try:
             if name not in ALL_TOOLS:
-                return f"Unknown tool: {name}", True
-            if name not in ctx.allowed_tools:
-                return f"Refused: tool not permitted: {name}", True
-            if name == "bash":
-                return _run_bash(ctx, args)
-            if name == "read":
-                return _do_read(ctx, args)
-            if name == "write":
-                return _do_write(ctx, args)
-            if name == "edit":
-                return _do_edit(ctx, args)
-            if name == "list_dir":
-                return _do_list(ctx, args)
-            return f"Unknown tool: {name}", True
+                output, is_error = f"Unknown tool: {name}", True
+            elif name not in ctx.allowed_tools:
+                output, is_error = f"Refused: tool not permitted: {name}", True
+            elif name == "bash":
+                output, is_error = _run_bash(ctx, args)
+            elif name == "read":
+                output, is_error = _do_read(ctx, args)
+            elif name == "write":
+                output, is_error = _do_write(ctx, args)
+            elif name == "edit":
+                output, is_error = _do_edit(ctx, args)
+            elif name == "list_dir":
+                output, is_error = _do_list(ctx, args)
+            else:
+                output, is_error = f"Unknown tool: {name}", True
         except Exception as e:
-            return f"{type(e).__name__}: {e}", True
+            output, is_error = f"{type(e).__name__}: {e}", True
+        _emit_tool_event({
+            "type": "tool:complete",
+            "tool": name,
+            "success": not is_error,
+            "output": output[:300],
+        })
+        return output, is_error
 
     return dispatch
+
+
+def _emit_tool_event(event: dict[str, Any]) -> None:
+    if os.environ.get("OTHRYS_EVENT_STREAM") != "1":
+        return
+    try:
+        print(f"\x1eOTHRYS_TOOL_EVENT:{json.dumps(event, separators=(',', ':'))}", file=sys.stderr, flush=True)
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def _run_bash(ctx: ToolContext, args: dict[str, Any]) -> tuple[str, bool]:

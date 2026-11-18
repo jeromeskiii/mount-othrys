@@ -128,6 +128,17 @@ export class WorkflowRunner {
           correlationId,
           activeSkills: matches.map(m => m.skill.metadata.name),
         },
+        onToolEvent: event => {
+          if (event.type === 'tool:start') {
+            this.eventBus?.emit('tool:start', { tool: event.tool, input: event.input })
+          } else {
+            this.eventBus?.emit('tool:complete', {
+              tool: event.tool,
+              success: event.success,
+              output: event.output,
+            })
+          }
+        },
       }
 
       let result: Awaited<ReturnType<TitanAdapter['execute']>>
