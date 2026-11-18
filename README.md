@@ -381,6 +381,15 @@ target workdir, so a rewrite of the target's trail cannot hide from the comparis
 `mount-othrys audit-verify` reports that comparison and exits non-zero when the trail and the
 checkpoint disagree. Set `OTHRYS_AUDIT_CHECKPOINT_DIR` to keep the checkpoints elsewhere, or
 `OTHRYS_AUDIT_CHECKPOINT=off` to turn them off.
+For a remote anchor, set `OTHRYS_AUDIT_S3_BUCKET` and `OTHRYS_AUDIT_S3_RETENTION_DAYS`; the AWS SDK
+uses its normal credential chain. `OTHRYS_AUDIT_S3_REGION` overrides the SDK region, and
+`OTHRYS_AUDIT_S3_PREFIX` changes the object prefix. Each entry uses a conditional S3 write with
+Object Lock compliance retention, and `audit-verify` checks remote coverage and content. The bucket
+must have Object Lock enabled and versioning active. Restrict the writer to `PutObject`, `GetObject`,
+and `ListBucket`, plus `PutObjectRetention` for the retention headers; deny deletion and delete-marker creation, since Object Lock protects object
+versions but does not stop a privileged writer from hiding one behind a delete marker. Choose a
+retention period that meets your policy. An unavailable or incomplete configured S3 anchor makes
+`audit-verify` fail; failed S3 writes emit `audit:error`, but do not abort the workflow.
 
 [`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) documents repository remediations with
 evidence and residual risks. The report covers engine context propagation, a single canonical

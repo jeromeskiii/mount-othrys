@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { chmod, mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { AuditCheckpoint } from './AuditCheckpoint.js'
+import type { S3AuditAnchor } from './S3AuditAnchor.js'
 
 /**
  * The recorded facts about one audited action.
@@ -68,11 +69,15 @@ export function hashAuditEntry(entry: Omit<AuditEntry, 'hash'>): string {
  */
 export class AuditTrail {
   private readonly file: string
+  private readonly rootDir: string
   private readonly checkpoint?: AuditCheckpoint
+  private readonly anchor?: S3AuditAnchor
 
-  constructor(rootDir: string, checkpoint?: AuditCheckpoint) {
-    this.file = join(rootDir, '.sisyphus', 'audit.jsonl')
+  constructor(rootDir: string, checkpoint?: AuditCheckpoint, anchor?: S3AuditAnchor) {
+    this.rootDir = resolve(rootDir)
+    this.file = join(this.rootDir, '.sisyphus', 'audit.jsonl')
     this.checkpoint = checkpoint
+    this.anchor = anchor
   }
 
   /** The path the trail lives at. */
@@ -96,7 +101,7 @@ export class AuditTrail {
   }): Promise<AuditEntry> {
     await mkdir(join(this.file, '..'), { recursive: true })
     const lockPath = `${this.file}.lock`
-    return await withLock(lockPath, async () => {
+    const { entry, entries } = await withLock(lockPath, async () => {
       const entries = await this.read()
       const previousHash = entries.length > 0 ? entries[entries.length - 1].hash : AUDIT_GENESIS
       const content: Omit<AuditEntry, 'hash'> = {
@@ -116,8 +121,10 @@ export class AuditTrail {
         // checkpoint that fell behind.
         await this.checkpoint.append(entry, entries).catch(() => {})
       }
-      return entry
+      return { entry, entries }
     })
+    if (this.anchor) await this.anchor.append(this.rootDir, entry, entries)
+    return entry
   }
 
   /** Every entry, in order. */

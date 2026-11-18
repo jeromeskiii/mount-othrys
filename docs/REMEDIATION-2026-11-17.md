@@ -175,6 +175,18 @@ The checkpoint is a copy on the same account, so it raises the cost of a rewrite
 making one impossible. `OTHRYS_AUDIT_CHECKPOINT=off` turns the copy off for a run that must not
 write outside its workdir.
 
+For stronger separation, configure `OTHRYS_AUDIT_S3_BUCKET` and
+`OTHRYS_AUDIT_S3_RETENTION_DAYS`. The S3 anchor writes one object per entry with
+`If-None-Match: *` and Object Lock `COMPLIANCE` retention; the first write also seeds any
+pre-existing local trail. `audit-verify` checks the anchored sequence and record hashes. Require an
+Object Lock-enabled, versioned general-purpose bucket and IAM/bucket policies that prevent object
+deletion and delete-marker creation. Grant `s3:PutObjectRetention` along with the Put/Get/List
+permissions. Object Lock protects retained versions, not a newly written
+version or delete marker at the same key. Retention is finite and must match the operator's policy.
+AWS credential and region resolution use the standard SDK chain, with an optional explicit region.
+The anchor is opt-in; an S3 write failure emits `audit:error` and does not abort a workflow, while
+verification reports missing, incomplete, divergent, or unreachable remote state as invalid.
+
 Default Python compilation now discovers every eligible `.py` file under the target, excluding
 only the existing tool and build directories. It no longer stops after a fixed sample. Audit
 persistence failures remain non-fatal to the workflow and emit the dedicated `audit:error` event

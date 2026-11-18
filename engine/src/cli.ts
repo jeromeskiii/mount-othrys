@@ -13,6 +13,7 @@ import { loadConfig, readConfigFile, resolveVenvs, configPath, writeConfigFile }
 import { FileRunJournal } from './storage/RunJournal.js'
 import { AuditTrail } from './storage/AuditTrail.js'
 import { AuditCheckpoint, checkpointsEnabled } from './storage/AuditCheckpoint.js'
+import { S3AuditAnchor } from './storage/S3AuditAnchor.js'
 
 const program = new Command()
 
@@ -311,10 +312,28 @@ program
     const workdir = resolveWorkdir(opts.workdir)
     const trail = new AuditTrail(workdir)
     const result = await trail.verify()
-    const checkpoint = await new AuditCheckpoint(workdir).compare(await trail.read())
-    const valid = result.valid && checkpoint.status !== 'diverged'
+    const entries = await trail.read()
+    const checkpoint = await new AuditCheckpoint(workdir).compare(entries)
+    const anchor = S3AuditAnchor.fromEnv()
+    let anchorResult: Awaited<ReturnType<S3AuditAnchor['compare']>> | undefined
+    let anchorError: string | undefined
+    if (anchor) {
+      try {
+        anchorResult = await anchor.compare(workdir, entries)
+      } catch (error) {
+        anchorError = error instanceof Error ? error.message : String(error)
+      }
+    }
+    const valid = result.valid
+      && checkpoint.status !== 'diverged'
+      && (!anchor || anchorResult?.status === 'match' || (anchorResult?.status === 'missing' && result.entries === 0))
     if (opts.json) {
-      console.log(JSON.stringify({ ...result, valid, checkpoint }, null, 2))
+      console.log(JSON.stringify({
+        ...result,
+        valid,
+        checkpoint,
+        ...(anchor ? { anchor: anchorResult ?? { status: 'unavailable', reason: anchorError } } : {}),
+      }, null, 2))
     } else if (result.valid) {
       console.log(`audit trail verified: ${result.entries} entr${result.entries === 1 ? 'y' : 'ies'}`)
     } else {
@@ -327,6 +346,11 @@ program
     } else if (!opts.json && checkpoint.status === 'missing' && result.entries > 0) {
       console.warn('audit checkpoint is missing; the trail has no independent checkpoint')
     }
+    if (anchorResult?.status === 'diverged' || anchorResult?.status === 'incomplete'
+      || (anchorResult?.status === 'missing' && result.entries > 0)) {
+      console.error(`S3 audit anchor ${anchorResult.status}: ${anchorResult.reason ?? 'no anchored entries found'}`)
+    }
+    if (anchorError) console.error(`S3 audit anchor unavailable: ${anchorError}`)
     process.exitCode = valid ? 0 : 1
   })
 
@@ -428,7 +452,7 @@ async function createWorkflowRunner(workdir: string): Promise<{
   const adapters = buildAdapters(config, venvs)
   const journal = new FileRunJournal(workdir)
   await journal.reconcileInterrupted()
-  const auditTrail = new AuditTrail(workdir, checkpointFor(workdir))
+  const auditTrail = new AuditTrail(workdir, checkpointFor(workdir), S3AuditAnchor.fromEnv())
   return {
     config,
     runner: new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir, journal, auditTrail }),
