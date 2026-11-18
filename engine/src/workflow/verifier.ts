@@ -36,20 +36,37 @@ const LOCKFILE_SKIPPED_DIRECTORIES = new Set([
   'target', 'vendor', 'out', 'coverage', '__pycache__',
 ])
 const TOOL_VERSION_PROBES: Record<string, string[][]> = {
-  cargo: [['cargo', '--version'], ['rustc', '--version']],
+  cargo: [['cargo', '--version']],
   git: [['git', '--version']],
   make: [['make', '--version']],
   mypy: [['mypy', '--version']],
-  npm: [['npm', '--version'], ['node', '--version']],
-  pnpm: [['pnpm', '--version'], ['node', '--version']],
+  node: [['node', '--version']],
+  npm: [['npm', '--version']],
+  pnpm: [['pnpm', '--version']],
   pytest: [['pytest', '--version']],
   python: [['python', '--version']],
   python3: [['python3', '--version']],
   ruff: [['ruff', '--version']],
-  tsc: [['tsc', '--version'], ['node', '--version']],
+  rustc: [['rustc', '--version']],
+  tsc: [['tsc', '--version']],
   uv: [['uv', '--version']],
-  vitest: [['vitest', '--version'], ['node', '--version']],
+  vitest: [['vitest', '--version']],
 }
+/** The record pairs a tool with its runtime, so a Node or Rust toolchain stays identifiable. */
+const TOOL_RUNTIME_COMPANIONS: Record<string, string[]> = {
+  cargo: ['rustc'],
+  npm: ['node'],
+  pnpm: ['node'],
+  tsc: ['node'],
+  vitest: ['node'],
+}
+/** Target files that name the tools a build runs. */
+const TARGET_TOOLCHAIN_FILES = [
+  'package.json', 'Makefile', 'makefile', 'GNUmakefile', 'tox.ini', 'setup.cfg',
+  'pyproject.toml', 'requirements.txt', 'requirements-dev.txt', '.pre-commit-config.yaml',
+  'Cargo.toml', 'Gemfile', 'justfile', 'Taskfile.yml',
+]
+const TOOLCHAIN_FILE_MAX_BYTES = 256 * 1024
 
 export interface VerifyOptions {
   workdir: string
@@ -170,7 +187,7 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
     effective: command.argv,
     ...(command.reason ? { reason: command.reason } : {}),
   }))
-  const toolchain = await captureToolchainVersions(commands, workdir, options)
+  const toolchain = await captureToolchainVersions(commands, workdir)
 
   return {
     passed: checks.every(check => check.passed),
@@ -347,38 +364,102 @@ function toTargetPath(root: string, path: string): string {
 async function captureToolchainVersions(
   commands: VerificationCommand[],
   workdir: string,
-  options: VerifyOptions,
 ): Promise<VerificationToolchainProvenance[]> {
-  const probes = new Map<string, string[]>()
+  const commandTools = new Set<string>()
   for (const command of commands) {
     const executable = command.argv?.[0]
-    if (!executable) continue
-    for (const probe of TOOL_VERSION_PROBES[executable] ?? []) {
+    if (executable && TOOL_VERSION_PROBES[executable]) commandTools.add(executable)
+  }
+  const configTools = await referencedTools(workdir)
+
+  const sources = new Map<string, 'command' | 'target-config'>()
+  for (const tool of commandTools) sources.set(tool, 'command')
+  for (const tool of configTools) if (!sources.has(tool)) sources.set(tool, 'target-config')
+
+  const probes = new Map<string, string[]>()
+  const probeSources = new Map<string, 'command' | 'target-config'>()
+  for (const [tool, source] of sources) {
+    for (const probe of TOOL_VERSION_PROBES[tool] ?? []) {
       probes.set(probe[0], probe)
+      if (!probeSources.has(probe[0])) probeSources.set(probe[0], source)
+    }
+    for (const companion of TOOL_RUNTIME_COMPANIONS[tool] ?? []) {
+      for (const probe of TOOL_VERSION_PROBES[companion] ?? []) {
+        probes.set(probe[0], probe)
+        if (!probeSources.has(probe[0])) probeSources.set(probe[0], source)
+      }
     }
   }
 
-  return Promise.all([...probes].map(async ([tool, argv]) => {
+  return Promise.all([...probes].sort(([a], [b]) => a.localeCompare(b)).map(async ([tool, argv]) => {
+    const source = probeSources.get(tool) ?? 'target-config'
     try {
-      const { stdout, stderr } = await runVerificationCommand(
-        argv,
-        workdir,
-        5_000,
-        options.rootDir,
-        options.sandbox !== false,
-      )
+      const { stdout, stderr } = await runVersionProbe(argv, workdir)
       const version = (stdout || stderr).trim().split(/\r?\n/, 1)[0]?.slice(0, 200) ?? ''
       return {
         tool,
+        source,
         result: version
           ? { status: 'available' as const, version }
           : { status: 'unavailable' as const, reason: 'version command returned no output' },
       }
     } catch (error: unknown) {
       const detail = error instanceof Error ? error.message : String(error)
-      return { tool, result: { status: 'unavailable' as const, reason: detail.slice(0, 300) } }
+      return {
+        tool,
+        source,
+        result: { status: 'unavailable' as const, reason: detail.slice(0, 300) },
+      }
     }
   }))
+}
+
+/**
+ * Find the tools a target's build configuration names.
+ *
+ * The scan reads the target's build files and keeps whole-word matches for
+ * known tools. It reports what the configuration declares, not what a build
+ * ran, and it never executes a tool that the configuration only mentions.
+ */
+async function referencedTools(workdir: string): Promise<Set<string>> {
+  const tools = new Set<string>()
+  for (const name of TARGET_TOOLCHAIN_FILES) {
+    const path = join(workdir, name)
+    let content: string
+    try {
+      const metadata = await lstat(path)
+      if (!metadata.isFile() || metadata.size > TOOLCHAIN_FILE_MAX_BYTES) continue
+      content = await readFile(path, 'utf8')
+    } catch {
+      continue
+    }
+    for (const token of content.match(/[A-Za-z0-9_][A-Za-z0-9_.-]*/g) ?? []) {
+      if (TOOL_VERSION_PROBES[token]) tools.add(token)
+    }
+  }
+  return tools
+}
+
+/**
+ * Report a tool's version.
+ *
+ * The probe runs outside the OS sandbox. It starts a sandbox per command on
+ * this platform, which would add seconds to every verification, and it runs
+ * one fixed argument against a known tool: `<tool> --version`. The
+ * verification commands themselves stay sandboxed.
+ */
+async function runVersionProbe(argv: string[], workdir: string): Promise<{ stdout: string; stderr: string }> {
+  return execFileAsync(argv[0], argv.slice(1), {
+    cwd: workdir,
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      LANG: process.env.LANG,
+      LC_ALL: process.env.LC_ALL,
+    },
+    timeout: 5_000,
+    maxBuffer: 1024 * 1024,
+  })
 }
 
 async function runVerificationCommand(

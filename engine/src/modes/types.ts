@@ -144,6 +144,8 @@ export type VerificationToolVersion =
 
 export interface VerificationToolchainProvenance {
   tool: string
+  /** `command` for a tool the verification ran, `target-config` for a referenced one. */
+  source?: 'command' | 'target-config'
   result: VerificationToolVersion
 }
 

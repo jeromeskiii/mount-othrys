@@ -192,8 +192,10 @@ Runtime note: Python Titan workers, their tool subprocesses, and target verifica
 Seatbelt or Linux bubblewrap (`bwrap`); if the platform sandbox is unavailable, those operations
 fail closed. The engine limits worker writes to each Titan's declared roots and filters inherited
 environment variables. Workers retain broad read access, may load settings from the workdir's `.env`,
-and can reach network endpoints beyond their provider.
-Use a trusted Othrys installation and workdir. `--dry-run` skips Titan/provider execution and
+and reach the network for provider requests.
+Set `OTHRYS_WORKER_NETWORK=deny` to run a worker without network access; the sandbox then denies
+the network, and a provider call fails instead of leaking traffic. Use a trusted Othrys installation
+and workdir. `--dry-run` skips Titan/provider execution and
 therefore does not validate live model reasoning. `--verify-host` runs only the caller-supplied
 target checks outside the sandbox, inheriting the host environment; use it only for trusted workdirs.
 Real provider-backed agent runs require `OPENAI_API_KEY` or
@@ -328,7 +330,8 @@ Remaining risks are:
   environment before rerunning the canonical check.
 - Worker processes need network access for provider requests, and the sandbox does not
   restrict that access to the provider endpoint. A compromised worker could make other
-  network requests.
+  network requests. `OTHRYS_WORKER_NETWORK=deny` removes egress, and a provider call
+  that needs it then fails.
 - The Seatbelt/bubblewrap sandbox permits broad host reads except for its protected
   paths. A stronger read boundary remains future hardening.
 - End-to-end provider-backed runs depend on configured provider credentials or a
@@ -351,8 +354,11 @@ Remaining risks are:
   worktree state, hashes for recognized lockfiles, tool versions, and requested/effective
   verification commands. The lockfile scan covers the target root and workspace directories up to
   three levels deep, skips vendored and build trees, and stores hashes rather than contents. It
-  omits changed paths, file contents, and lockfiles below that depth. Version metadata does not
-  cover every nested dependency. Treat the records as local evidence rather than reproducible proof.
+  omits changed paths, file contents, and lockfiles below that depth. Tool versions cover the
+  commands the verification ran and the tools the target's build files name; they do not cover
+  every nested dependency. Version probes run outside the OS sandbox, because each sandboxed
+  command adds seconds to a verification. Treat the records as local evidence rather than
+  reproducible proof.
 - The local hash-chained audit trail detects ordinary edits and truncation, but has no
   independent external checkpoint against a full rewrite and recomputation of the chain.
 - The Stop-Slop gate reads extracted engine and package prose rather than every

@@ -67,6 +67,7 @@ export const VerificationProvenanceSchema = z.object({
   })),
   toolchain: z.array(z.object({
     tool: z.string(),
+    source: z.enum(['command', 'target-config']).optional(),
     result: z.discriminatedUnion('status', [
       z.object({ status: z.literal('available'), version: z.string() }),
       z.object({ status: z.literal('unavailable'), reason: z.string() }),

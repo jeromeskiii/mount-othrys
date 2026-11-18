@@ -145,6 +145,16 @@ and refuses a path that resolves outside the target root; lockfiles below that d
 included, and tool versions cover known top-level commands and paired runtimes rather than every
 nested dependency.
 
+Toolchain provenance also covers the tools a target's build files name. The verifier reads the
+target's build configuration, keeps the recognized tool names it finds, and records their versions
+alongside the tools the verification itself ran. The record says what the configuration declares,
+not what a build executed.
+
+Worker egress is now an explicit policy. `OTHRYS_WORKER_NETWORK=deny` runs the worker without
+network access, which the platform sandbox enforces; the effective posture is recorded with the run.
+The default keeps egress, because provider calls need it. The sandbox cannot narrow egress to the
+provider endpoint on any supported platform, so the residual risk stays for runs that allow egress.
+
 Default Python compilation now discovers every eligible `.py` file under the target, excluding
 only the existing tool and build directories. It no longer stops after a fixed sample. Audit
 persistence failures remain non-fatal to the workflow and emit the dedicated `audit:error` event

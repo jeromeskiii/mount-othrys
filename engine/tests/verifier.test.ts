@@ -236,4 +236,62 @@ describe('verification provenance', () => {
       await rm(outside, { recursive: true, force: true })
     }
   })
+
+  it('records versions for tools the target build configuration names', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-toolchain-config-'))
+    try {
+      await writeFile(join(workdir, 'Makefile'), [
+        'check:',
+        '\tpytest -q',
+        '\truff check .',
+        '',
+      ].join('\n'))
+
+      const result = await runVerifications({
+        workdir,
+        sandbox: false,
+        commands: [{ name: 'make-check', command: 'make check' }],
+      })
+      const toolchain = result.provenance?.toolchain ?? []
+
+      expect(toolchain).toContainEqual(expect.objectContaining({
+        tool: 'make',
+        source: 'command',
+        result: expect.objectContaining({ status: 'available' }),
+      }))
+      expect(toolchain).toContainEqual(expect.objectContaining({
+        tool: 'pytest',
+        source: 'target-config',
+      }))
+      expect(toolchain).toContainEqual(expect.objectContaining({
+        tool: 'ruff',
+        source: 'target-config',
+      }))
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
+
+  it('pairs a runtime with the command that needs it', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-toolchain-runtime-'))
+    try {
+      const result = await runVerifications({
+        workdir,
+        sandbox: false,
+        commands: [{ name: 'npm-test', command: 'npm test' }],
+      })
+      const toolchain = result.provenance?.toolchain ?? []
+
+      expect(toolchain).toContainEqual(expect.objectContaining({
+        tool: 'npm',
+        source: 'command',
+      }))
+      expect(toolchain).toContainEqual(expect.objectContaining({
+        tool: 'node',
+        source: 'command',
+      }))
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
 })

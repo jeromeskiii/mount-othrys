@@ -5,6 +5,7 @@ import { TitanInput, TitanOutput } from './types.js'
 import { CONTEXT_ENV_VAR, serializeEngineContext } from './engineContext.js'
 import type { TitanRuntimeSettings } from './engineContext.js'
 import { resolveAllowedTools } from '../workflow/tool-guard.js'
+import { resolveWorkerNetworkPolicy } from './workerNetwork.js'
 
 export interface PythonBridgeOptions {
   pythonBinary: string
@@ -178,13 +179,18 @@ export async function spawnPythonTitan(
   )
   const timeoutMs = Math.max(1, Math.floor((runtimeSettings.timeoutSeconds ?? 600) * 1000))
   const sandboxPython = process.env.OTHRYS_PYTHON ?? 'python3'
+  const workerNetwork = resolveWorkerNetworkPolicy()
   const sandboxArgs = [
     '-m', 'othrys.sandbox_runner',
     '--workdir', cwd,
     '--timeout', String(Math.max(1, Math.ceil(timeoutMs / 1000))),
     '--restrict-write-paths',
-    '--allow-network',
   ]
+  if (workerNetwork === 'allow') {
+    // The provider request needs egress. Without this flag the sandbox keeps
+    // the worker off the network.
+    sandboxArgs.push('--allow-network')
+  }
   for (const path of titan.writablePaths) sandboxArgs.push('--write-path', path)
   for (const name of Object.keys(env)) sandboxArgs.push('--pass-env', name)
   sandboxArgs.push('--', pythonBin, ...args)
@@ -222,7 +228,9 @@ export async function spawnPythonTitan(
       settled = true
       clearTimeout(timeoutHandle)
       input.signal?.removeEventListener('abort', abort)
-      resolveResult(result)
+      // The network posture belongs in the run record, so a reader can tell
+      // whether the worker had egress.
+      resolveResult({ ...result, metadata: { ...result.metadata, workerNetwork } })
     }
 
     if (input.signal?.aborted) {
