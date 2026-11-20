@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "build": "tsc && tsc --emitDeclarationOnly",
+    "build": "tsc",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest"

@@ -3,7 +3,7 @@
 **/.venv/
 **/.venv*/
 __pycache__/
-*.pyc
+*.py[cod]
 *.egg-info/
 *.egg
 
@@ -14,29 +14,34 @@ __pycache__/
 
 # Environment
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # Engine settings — can hold API keys (D-9)
 .othrys/
 
-# IDE
+# IDE & Backups
 .vscode/
 .idea/
 *.swp
 *.swo
+*.bak
+*.bak.*
 
 # OS
 .DS_Store
 Thumbs.db
 
 # Agent runtime state (not deliverables)
-.sisyphus/
+**/.sisyphus/
 .architect/
 /Icon[[:cntrl:]]
 
-# Testing
+# Testing & Linters
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.benchmarks/
 coverage/
 .nyc_output/
 

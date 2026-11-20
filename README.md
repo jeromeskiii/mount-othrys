@@ -373,6 +373,10 @@ Remaining risks are:
   source file. Package READMEs and `.toml` metadata remain outside the gate. The
   repository pins its rulebook under `vendor/stop-slop`, so upstream refreshes
   require an explicit vendor update.
+- TypeScript packages (`engine`, `themis`, `heracles`) and Python packages (`othrys`,
+  `atlas`, `coeus`, `iapetus`, `talos`, `kronos`) maintain separate per-package lockfiles
+  and virtual environments rather than a single monorepo workspace lockfile, so `setup.sh`
+  remains the canonical bootstrap entrypoint after cloning or moving the checkout.
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
 tools, while native provider requests honor the persisted engine token budget. Worker subprocesses

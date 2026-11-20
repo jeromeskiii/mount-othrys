@@ -6,9 +6,11 @@
  */
 import { chmodSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { ModeEngine, PythonTitanAdapter, TITAN_REGISTRY, CONTEXT_ENV_VAR } from '/Users/ohmskiii/mount-othrys/engine/dist/index.js'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ModeEngine, PythonTitanAdapter, TITAN_REGISTRY, CONTEXT_ENV_VAR } from '../../engine/dist/index.js'
 
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const sandbox = mkdtempSync(join(tmpdir(), 'othrys-e2e-'))
 const script = join(sandbox, 'echo-context.sh')
 // Emit a well-formed TitanOutput whose `output` is the raw envelope the child received.
@@ -21,10 +23,10 @@ chmodSync(script, 0o755)
 
 // Talos is a python-adapter Titan, so this exercises the real bridge.
 const titan = { ...TITAN_REGISTRY.talos, pythonBinary: script }
-const adapters = new Map([['talos', new PythonTitanAdapter(titan, '/Users/ohmskiii/mount-othrys', {}, {})]])
+const adapters = new Map([['talos', new PythonTitanAdapter(titan, repoRoot, {}, {})]])
 
 // Empty workdir => verifier derives no commands => verification passes.
-const engine = new ModeEngine({ adapters, rootDir: '/Users/ohmskiii/mount-othrys' })
+const engine = new ModeEngine({ adapters, rootDir: repoRoot })
 const result = await engine.run('Implement this complex work', {
   workdir: sandbox,
   titanOverride: 'talos',

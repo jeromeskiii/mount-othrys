@@ -77,6 +77,5 @@ clean:
 	cd engine && npm run clean || true
 	cd themis && npm run clean || true
 	cd heracles && npm run clean || true
-	find . -type d -name "__pycache__" -exec rm -rf {} +
-	find . -type d -name ".mypy_cache" -exec rm -rf {} +
-	find . -type d -name ".pytest_cache" -exec rm -rf {} +
+	find . -type d \( -name "__pycache__" -o -name ".mypy_cache" -o -name ".pytest_cache" -o -name ".ruff_cache" -o -name ".benchmarks" \) -exec rm -rf {} +
+	find . -type f -name ".DS_Store" -delete

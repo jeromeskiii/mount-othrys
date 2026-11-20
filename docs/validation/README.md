@@ -43,8 +43,8 @@ make check        # logs 01 / 03
 ./check-all.sh    # logs 02
 ```
 
-The two harnesses are archival and **path-dependent** — they hardcode
-`/Users/ohmskiii/mount-othrys` and, in the shell script's case, `talos/.venv/bin/python`:
+The verification harnesses resolve the repository root relative to their own
+location, and `verify-remediation.sh` requires `talos/.venv/bin/python`:
 
 ```bash
 node docs/validation/verify-context-e2e.mjs          # needs engine/dist built first

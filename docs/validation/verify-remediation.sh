@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Independent verification of MF-1 and MF-2 (reads only; no repo writes).
 set -uo pipefail
-REPO=/Users/ohmskiii/mount-othrys
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO"
 PY=./talos/.venv/bin/python
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "=== MF-2: engine router (built dist) vs Python matcher, same corpus ==="
-"$PY" - <<'PY' > /tmp/othrys-eval/mf2-corpus.txt
+"$PY" - <<'PY' > "$TMP_DIR/mf2-corpus.txt"
 from othrys.routing import load_examples
 for message, expected in load_examples():
     print(f"{expected}\t{message}")
@@ -23,7 +25,7 @@ print(canonical_titan('''$message''')[0])" 2>/dev/null)
     fails=$((fails+1))
     printf '  FAIL  ts=%-8s py=%-8s want=%-8s %s\n' "$ts" "$py" "$expected" "$message"
   fi
-done < /tmp/othrys-eval/mf2-corpus.txt
+done < "$TMP_DIR/mf2-corpus.txt"
 echo "MF-2 corpus mismatches: $fails"
 
 echo
