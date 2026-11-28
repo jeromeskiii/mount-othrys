@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 // @ts-expect-error - the extractor is a plain script, not a typed module
-import { renderProse } from '../../scripts/lint-engine-prose.mjs'
+import { collectSources, renderProse } from '../../scripts/lint-engine-prose.mjs'
 
 /**
  * The engine's prose extractor.
@@ -68,5 +71,21 @@ describe('engine prose extraction', () => {
     expect(rendered[0]).toBe('You are Talos of Mount Othrys.')
     expect(rendered[2]).toBe('Hold the workflow until completion.')
     expect(rendered[3]).toBe('')
+  })
+
+  it('ignores AppleDouble files and directories when collecting TypeScript', () => {
+    const root = mkdtempSync(join(tmpdir(), 'engine-prose-sources-'))
+    try {
+      mkdirSync(join(root, '._metadata-dir'))
+      writeFileSync(join(root, 'main.ts'), 'const value = 1')
+      writeFileSync(join(root, '._main.test.ts'), 'not TypeScript source')
+      writeFileSync(join(root, '._metadata-dir', 'nested.ts'), 'not source')
+
+      expect(collectSources(root).map(path => path.slice(root.length + 1))).toEqual([
+        'main.ts',
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

@@ -92,10 +92,15 @@ def collect_sources(roots: list[Path]) -> list[Path]:
     found: list[Path] = []
     for root in roots:
         if root.is_file():
-            found.append(root)
+            if not root.name.startswith("._"):
+                found.append(root)
             continue
         for path in sorted(root.rglob("*.py")):
-            if ".venv" in path.parts or "__pycache__" in path.parts:
+            if (
+                path.name.startswith("._")
+                or ".venv" in path.parts
+                or "__pycache__" in path.parts
+            ):
                 continue
             found.append(path)
     return found

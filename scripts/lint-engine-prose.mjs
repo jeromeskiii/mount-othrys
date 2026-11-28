@@ -107,9 +107,12 @@ export function renderProse(source) {
   return out
 }
 
-function collectSources(dir) {
+export function collectSources(dir) {
   const found = []
   for (const entry of readdirSync(dir)) {
+    // AppleDouble metadata files are not TypeScript source, even when the
+    // original filename ends in .ts (for example, ._router.test.ts).
+    if (entry.startsWith('._')) continue
     const path = join(dir, entry)
     if (statSync(path).isDirectory()) {
       found.push(...collectSources(path))

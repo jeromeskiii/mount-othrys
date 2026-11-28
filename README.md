@@ -373,6 +373,9 @@ Remaining risks are:
   source file. Package READMEs and `.toml` metadata remain outside the gate. The
   repository pins its rulebook under `vendor/stop-slop`, so upstream refreshes
   require an explicit vendor update.
+- macOS may create AppleDouble `._*` resource-fork sidecars on mounted volumes.
+  Test and prose discovery excludes these metadata files; the checks do not
+  remove them from the filesystem, so review and clean them when needed.
 - TypeScript packages (`engine`, `themis`, `heracles`) and Python packages (`othrys`,
   `atlas`, `coeus`, `iapetus`, `talos`, `kronos`) maintain separate per-package lockfiles
   and virtual environments rather than a single monorepo workspace lockfile, so `setup.sh`
