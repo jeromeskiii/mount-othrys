@@ -20,6 +20,7 @@ MAX_FILE_BYTES_ENV_VAR = "OTHRYS_MAX_FILE_BYTES"
 MAX_ADDRESS_SPACE_BYTES_ENV_VAR = "OTHRYS_MAX_ADDRESS_SPACE_BYTES"
 MAX_PROCESSES_ENV_VAR = "OTHRYS_MAX_PROCESSES"
 CORRELATION_ID_ENV_VAR = "OTHRYS_CORRELATION_ID"
+SANDBOX_ACTIVE_ENV_VAR = "OTHRYS_SANDBOX_ACTIVE"
 
 _SAFE_ENV_VARS = frozenset({
     "PATH", "HOME", "LANG", "LC_ALL", "SHELL", "USER", "LOGNAME",
@@ -29,6 +30,7 @@ _SAFE_ENV_VARS = frozenset({
     MAX_CPU_SEC_ENV_VAR, MAX_FILE_BYTES_ENV_VAR,
     MAX_ADDRESS_SPACE_BYTES_ENV_VAR, MAX_PROCESSES_ENV_VAR,
     CORRELATION_ID_ENV_VAR,
+    SANDBOX_ACTIVE_ENV_VAR,
 })
 
 
@@ -129,12 +131,37 @@ def run_isolated(
     the resource ceilings. It defaults to False, so the verifier and the
     tool-level `bash` calls keep denying the network.
     """
+    child_env = dict(env if env is not None else os.environ)
+    limits = resolve_resource_limits(
+        child_env,
+        max_cpu_seconds=max_cpu_seconds,
+        max_file_size_bytes=max_file_size_bytes,
+    )
+
+    # A Titan worker is launched by sandbox_runner. Its verification and tool
+    # calls are already constrained by that outer sandbox, so wrapping them in
+    # Seatbelt/bwrap again can deny the nested launcher itself. Keep the same
+    # environment, limits, timeout, and streaming behavior, but re-exec the
+    # requested command directly inside the existing sandbox.
+    if child_env.get(SANDBOX_ACTIVE_ENV_VAR) == "1":
+        return _run_direct(
+            argv,
+            workdir=workdir.resolve(),
+            timeout=timeout,
+            env=child_env,
+            limits=limits,
+            on_stderr_line=on_stderr_line,
+        )
+
+    # The marker is intentionally part of the child's scrubbed environment so
+    # nested run_isolated calls take the direct path above.
+    child_env[SANDBOX_ACTIVE_ENV_VAR] = "1"
     if sys.platform == "linux":
         return _run_bwrap_isolated(
             argv,
             workdir=workdir,
             timeout=timeout,
-            env=env,
+            env=child_env,
             write_paths=write_paths,
             max_cpu_seconds=max_cpu_seconds,
             max_file_size_bytes=max_file_size_bytes,
@@ -196,12 +223,6 @@ def run_isolated(
     ]))
     roots = tuple(path.resolve() for path in (write_paths if write_paths is not None else (resolved_workdir,)))
 
-    limits = resolve_resource_limits(
-        env if env is not None else os.environ,
-        max_cpu_seconds=max_cpu_seconds,
-        max_file_size_bytes=max_file_size_bytes,
-    )
-
     command = (
         sandbox_exec, "-p",
         _seatbelt_profile(resolved_workdir, child_paths, roots, allow_network),
@@ -212,7 +233,7 @@ def run_isolated(
             command,
             cwd=str(resolved_workdir),
             timeout=timeout,
-            env=env,
+            env=child_env,
             preexec_fn=lambda: apply_resource_limits(limits),
             on_stderr_line=on_stderr_line,
         )
@@ -221,6 +242,35 @@ def run_isolated(
         capture_output=True,
         text=True,
         cwd=str(resolved_workdir),
+        timeout=timeout,
+        env=child_env,
+        preexec_fn=lambda: apply_resource_limits(limits),
+    )
+
+
+def _run_direct(
+    argv: Sequence[str],
+    *,
+    workdir: Path,
+    timeout: int,
+    env: Mapping[str, str],
+    limits: ResourceLimits,
+    on_stderr_line: Callable[[str], None] | None,
+) -> subprocess.CompletedProcess[str]:
+    if on_stderr_line:
+        return _run_with_stderr_callback(
+            argv,
+            cwd=str(workdir),
+            timeout=timeout,
+            env=env,
+            preexec_fn=lambda: apply_resource_limits(limits),
+            on_stderr_line=on_stderr_line,
+        )
+    return subprocess.run(
+        argv,
+        capture_output=True,
+        text=True,
+        cwd=str(workdir),
         timeout=timeout,
         env=env,
         preexec_fn=lambda: apply_resource_limits(limits),

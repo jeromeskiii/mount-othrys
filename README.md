@@ -223,7 +223,8 @@ the prose-rewriting `HumanizerProvider`.
 # Explicitly opt in before target project build, test, or lint scripts can run.
 ./bin/mount-othrys ask --verify "fix the auth bug" --workdir <project>
 
-# Run specific validation commands on polyglot targets (Cargo, Make, npm)
+# Add specific validation commands on polyglot targets (Cargo, Make, npm).
+# Discovered target checks still run too.
 ./bin/mount-othrys ask --verify-command "cargo test -p jj-lib" --workdir <project> "fix the bug"
 
 # Validate a target without invoking a provider-backed Titan
@@ -331,7 +332,14 @@ Remaining risks are:
   (for example, Beads' Bazel-backed `make check` without `bazel` or `bazelisk`).
   Mount Othrys reports the block and remediation hint but does not install the
   dependency or downgrade to a weaker target command. Configure the target
-  environment before rerunning the canonical check.
+   environment before rerunning the canonical check.
+- The Jarvis-05 security-posture gate asserts findings only when Jarvis-05 is
+  installed and importable. Otherwise it reports `NOT RUN` and exits without
+  claiming a posture pass; configure `JARVIS_HOME` to obtain that evidence.
+- A nested Titan command re-executes directly only after the outer
+  `sandbox_runner` marks it as already isolated. This avoids nested
+  Seatbelt/bubblewrap launch failures, but does not make the outer sandbox an
+  OS-level defense against a compromised worker.
 - Worker processes need network access for provider requests, and the sandbox does not
   restrict that access to the provider endpoint. A compromised worker could make other
   network requests. `OTHRYS_WORKER_NETWORK=deny` removes egress, and a provider call
@@ -418,7 +426,7 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 
 - TypeScript builds and strict type checks: **PASS** (engine, themis, heracles).
-- TypeScript tests: **PASS** (141 engine, 15 Themis, 10 Heracles).
+- TypeScript tests: **PASS** (191 engine, 15 Themis, 10 Heracles).
 - Python type checks: **PASS** (58 files aggregate; 6 packages strict, `othrys` included).
 - Python tests: **PASS** (175).
 - Python virtualenv launcher recovery: **PASS** (stale `pip` launcher recreated).

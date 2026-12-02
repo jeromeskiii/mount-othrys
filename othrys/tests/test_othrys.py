@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from othrys.tools import (
     make_dispatcher,
 )
 from othrys.command_policy import parse_command
-from othrys.sandbox import _seatbelt_profile, run_isolated, safe_env
+from othrys.sandbox import SANDBOX_ACTIVE_ENV_VAR, _seatbelt_profile, run_isolated, safe_env
 from othrys.cli_helpers import print_obj, handle_cli_errors, add_common_args
 import argparse
 
@@ -179,6 +180,45 @@ def test_command_policy_rejects_mutating_git_flags_and_path_options() -> None:
     assert parse_command("git branch -D main").reason is not None
     assert parse_command("git diff --output=/tmp/review.txt").reason is not None
     assert parse_command("git status --git-dir=/tmp/outside").reason is not None
+
+
+def test_active_sandbox_reexecs_without_a_nested_sandbox(tmp_path: Path) -> None:
+    result = run_isolated(
+        (sys.executable, "-c", "print('already isolated')"),
+        workdir=tmp_path,
+        timeout=10,
+        env={SANDBOX_ACTIVE_ENV_VAR: "1"},
+    )
+
+    assert result.returncode == 0
+    assert result.stdout == "already isolated\n"
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or shutil.which("sandbox-exec") is None, reason="requires macOS Seatbelt")
+def test_sandboxed_child_reexecs_nested_command_without_seatbelt(tmp_path: Path) -> None:
+    source_root = Path(__file__).parents[1] / "src"
+    nested = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from othrys.sandbox import run_isolated\n"
+        f"result = run_isolated((sys.executable, '-c', \"print('nested ok')\"), "
+        f"workdir=Path({str(tmp_path)!r}), timeout=10)\n"
+        "print(result.stdout, end='')\n"
+    )
+
+    result = run_isolated(
+        (sys.executable, "-c", nested),
+        workdir=tmp_path,
+        timeout=10,
+        env={
+            "PYTHONPATH": str(source_root),
+            "HOME": os.environ["HOME"],
+            "PATH": os.environ["PATH"],
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "nested ok\n"
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or shutil.which("sandbox-exec") is None, reason="requires macOS Seatbelt")

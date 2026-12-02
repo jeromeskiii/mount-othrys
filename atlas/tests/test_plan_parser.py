@@ -1,5 +1,7 @@
+import argparse
 from pathlib import Path
 
+from atlas import cli
 from atlas.plan_parser import parse_plan, _slug, _looks_runnable
 
 
@@ -133,3 +135,18 @@ def test_last_phase_body_stops_at_the_next_section(tmp_path: Path) -> None:
     last = tasks[-1]
     assert all("None material" not in v.description for v in last.verifications)
     assert all("None material" not in step for step in last.steps)
+
+
+def test_design_emits_a_plan_the_parser_can_consume(tmp_path: Path) -> None:
+    args = argparse.Namespace(root=str(tmp_path), name="Add service health checks", json=True)
+
+    cli.cmd_design(args)
+
+    plan = tmp_path / ".sisyphus" / "plans" / "add-service-health-checks.md"
+    objective, tasks = parse_plan(plan)
+    assert objective == "Add service health checks"
+    assert len(tasks) == 1
+    assert tasks[0].phase == "Phase 1"
+    assert tasks[0].title == "Design architecture"
+    assert tasks[0].steps
+    assert "architecture design" in tasks[0].deliverable

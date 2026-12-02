@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from othrys import sandbox_runner
-from othrys.sandbox import run_isolated
+from othrys.sandbox import SANDBOX_ACTIVE_ENV_VAR, run_isolated
 
 
 def test_restricted_worker_launch_keeps_scope_and_explicit_environment(
@@ -47,6 +47,30 @@ def test_restricted_worker_launch_keeps_scope_and_explicit_environment(
     assert isinstance(child_env, dict)
     assert child_env["OTHRYS_CONTEXT"] == "worker-context"
     assert "MOUNT_TEST_MARKER" not in child_env
+
+
+def test_restricted_worker_launch_preserves_sandbox_active_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_run_isolated(argv: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        captured.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(sandbox_runner, "run_isolated", fake_run_isolated)
+    monkeypatch.setenv(SANDBOX_ACTIVE_ENV_VAR, "1")
+    monkeypatch.setattr("sys.argv", [
+        "sandbox_runner",
+        "--workdir", str(tmp_path),
+        "--timeout", "15",
+        "--", "python3", "-m", "talos",
+    ])
+
+    assert sandbox_runner.main() == 0
+    child_env = captured["env"]
+    assert isinstance(child_env, dict)
+    assert child_env[SANDBOX_ACTIVE_ENV_VAR] == "1"
 
 
 def test_tool_event_lines_are_forwarded_once_and_other_stderr_is_preserved(

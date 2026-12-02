@@ -325,6 +325,28 @@ describe('ModeEngine', () => {
     }])
   })
 
+  it('adds custom verification commands to discovered target checks', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-additive-verify-'))
+    await writeFile(join(workdir, 'package.json'), JSON.stringify({
+      scripts: { test: 'node -e "process.exit(0)"' },
+    }))
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+
+    const result = await engine.run('hello', {
+      workdir,
+      verifyCommands: ['cargo check --help'],
+      verifyHost: true,
+    })
+
+    expect(result.verification.passed).toBe(true)
+    expect(result.verification.checks.map(check => check.name)).toEqual(['test', 'custom-1'])
+    expect(result.verification.provenance?.commands).toEqual([
+      { name: 'test', requested: null, effective: ['npm', 'test'] },
+      { name: 'custom-1', requested: 'cargo check --help', effective: ['cargo', 'check', '--help'] },
+    ])
+  })
+
   it('marks a missing nested verification tool as blocked without passing it', async () => {
     const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-blocked-verify-'))
     try {
@@ -341,7 +363,8 @@ describe('ModeEngine', () => {
       expect(result.verification.passed).toBe(false)
       expect(result.status).toBe('failed')
       expect(result.verification.checks).toEqual([
-        expect.objectContaining({ status: 'blocked', passed: false }),
+        expect.objectContaining({ name: 'make-check', status: 'blocked', passed: false }),
+        expect.objectContaining({ name: 'custom-1', status: 'blocked', passed: false }),
       ])
       expect(result.verification.checks[0]?.detail).toContain('unavailable')
       expect(result.verification.checks[0]?.detail).toMatch(/bazel|bazelisk/i)

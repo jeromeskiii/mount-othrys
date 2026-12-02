@@ -109,8 +109,7 @@ export function classifyVerificationFailure(
 
 export async function runVerifications(options: VerifyOptions): Promise<VerificationResult> {
   const checks: VerificationCheck[] = []
-  const commands = options.commands
-    ? options.commands.map(command => {
+  const customCommands = options.commands?.map(command => {
       const parsed = parseGuardedCommand(command.command)
       return {
         name: command.name,
@@ -120,7 +119,12 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
         timeout: command.timeout,
       }
     })
-    : await defaultCommands(options.workdir)
+  // User-supplied commands add coverage; they must not replace discovered
+  // build/test/lint checks and thereby hide a failing canonical target.
+  const commands = [
+    ...await defaultCommands(options.workdir),
+    ...(customCommands ?? []),
+  ]
   const workdir = await realpath(options.workdir).catch(() => resolve(options.workdir))
   const [gitRevision, workingTree, lockfiles] = await Promise.all([
     captureGitRevision(workdir),

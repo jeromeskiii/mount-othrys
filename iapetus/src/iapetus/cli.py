@@ -13,6 +13,7 @@ from . import __version__
 from .boulder_bridge import load_boulder_from_atlas, to_objective, find_blocked_tasks, find_next_pending
 from .executor import DeepExecutor, DeepResult
 from .llm import DeepLLM
+from .tools import make_dispatcher, tool_specs
 
 
 DEFAULT_MODEL = "claude-opus-4-5"
@@ -76,6 +77,25 @@ def _extract_stress_result(text: str) -> dict[str, Any]:
     return {"result": result, "analysis": text}
 
 
+def _run_read_only_agent(
+    llm: DeepLLM,
+    *,
+    system: str,
+    prompt: str,
+    workdir: Path,
+    max_tokens: int,
+) -> str:
+    """Run an analysis mode with real, capability-limited repository tools."""
+    result = llm.run_agent(
+        system=system,
+        user_prompt=prompt,
+        tools=tool_specs(workdir=workdir),
+        tool_dispatch=make_dispatcher(workdir=workdir),
+        max_tokens=max_tokens,
+    )
+    return result.final_text
+
+
 def cmd_analyze(args: argparse.Namespace) -> None:
     llm = _llm(args)
     workdir = Path(args.workdir or args.root).resolve()
@@ -108,9 +128,11 @@ def cmd_analyze(args: argparse.Namespace) -> None:
         findings=findings,
         decisions=decisions,
     )
-    analysis = llm.call(
+    analysis = _run_read_only_agent(
+        llm,
         system=RISK_ANALYSIS_SYSTEM,
-        messages=[{"role": "user", "content": prompt}],
+        prompt=prompt,
+        workdir=workdir,
         max_tokens=args.max_tokens,
     )
 
@@ -152,9 +174,11 @@ def cmd_assess(args: argparse.Namespace) -> None:
         plan_content=plan_content,
         workdir=str(workdir),
     )
-    assessment = llm.call(
+    assessment = _run_read_only_agent(
+        llm,
         system=ASSESS_PLAN_SYSTEM,
-        messages=[{"role": "user", "content": prompt}],
+        prompt=prompt,
+        workdir=workdir,
         max_tokens=args.max_tokens,
     )
 

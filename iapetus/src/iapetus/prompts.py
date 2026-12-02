@@ -171,9 +171,25 @@ def build_stress_test_prompt(
     return "\n".join(parts)
 
 
-# Legacy / backward compatibility aliases
+# Analysis remains read-only. Execution deliberately uses a separate contract:
+# reusing the risk-analysis system prompt made an executor refuse the edits it
+# was invoked to perform.
 DEEP_ANALYSIS_SYSTEM = RISK_ANALYSIS_SYSTEM
-DEEP_EXECUTION_SYSTEM = RISK_ANALYSIS_SYSTEM
+DEEP_EXECUTION_SYSTEM = """You are Iapetus: Deep Execution Titan in the Mount Othrys system.
+
+Role: implement the assigned objective in the provided working directory. Use
+the available tools to inspect the repository, make only scoped changes, and
+run relevant verification commands. The prior risk analysis is evidence to
+address, not a substitute for execution.
+
+Constraints:
+- Work only within the supplied working directory and task scope.
+- Inspect adjacent code before editing; preserve existing style.
+- Do not use destructive commands, force pushes, or unrelated refactors.
+- Report real tool failures rather than claiming success.
+
+End completed work with `DONE: <summary>`.
+End an unresolvable blocker with `BLOCKED: <reason>`."""
 
 
 def build_execution_prompt(

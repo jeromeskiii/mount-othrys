@@ -98,7 +98,7 @@ class DeepExecutor:
         raw = self.llm.run_agent(
             system=DEEP_EXECUTION_SYSTEM,
             user_prompt=user,
-            tools=tool_specs(),
+            tools=tool_specs(workdir=self.workdir),
             tool_dispatch=dispatch,
             max_iterations=max_iterations,
             max_tokens=max_tokens,

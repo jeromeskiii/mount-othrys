@@ -249,7 +249,8 @@ scripts inside the sandbox after the Titan finishes:
 ./bin/mount-othrys ask --verify --workdir /path/to/project "fix the auth bug"
 ```
 
-Supply your own checks with `--verify-command`, which is repeatable:
+Add your own checks with `--verify-command`, which is repeatable. Custom checks
+run in addition to the target's discovered build, test, and lint checks:
 
 ```sh
 ./bin/mount-othrys ask --verify-command "cargo test -p jj-lib" --workdir /path/to/project \

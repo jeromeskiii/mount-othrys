@@ -254,6 +254,7 @@ def cmd_abort(args: argparse.Namespace) -> None:
 def cmd_design(args: argparse.Namespace) -> None:
     """Initialize or preview a design boulder from a natural language objective."""
     import re
+
     store = _store(args)
     raw_name = getattr(args, "name", None) or "design"
     slug = re.sub(r"[^a-z0-9-]+", "-", raw_name.lower()).strip("-")[:40] or "design"
@@ -262,11 +263,36 @@ def cmd_design(args: argparse.Namespace) -> None:
     plan_file = Path(args.root).resolve() / ".sisyphus" / "plans" / f"{slug}.md"
     if not plan_file.exists():
         plan_file.parent.mkdir(parents=True, exist_ok=True)
-        plan_file.write_text(f"# Plan: {slug}\n\nObjective: {prompt}\n\n## Tasks\n- [ ] Task 1: Analyze and design architecture for {prompt}\n")
+        plan_file.write_text(
+            f"""# Plan: {slug}
 
-    from .boulder import Boulder, Task
-    task = Task(id="T1", phase="Design", title=f"Design {slug}", description=prompt, priority=1)
-    boulder = Boulder(name=slug, plan_path=str(plan_file), objective=prompt, tasks=[task])
+## Objective
+
+{prompt}
+
+## Phases
+
+### Phase 1 — Design architecture
+
+Analyze the existing repository and produce an implementation-ready design for:
+{prompt}
+
+**Steps:**
+1. Inspect the relevant code, configuration, and tests.
+2. Identify the affected components, constraints, and risks.
+3. Write an implementation-ready architecture recommendation.
+
+**Verification:**
+- Manual: confirm the recommendation identifies affected files, interfaces, and validation steps.
+
+**Deliverable:** An implementation-ready architecture design for {prompt}.
+"""
+        )
+
+    objective, tasks = parse_plan(plan_file)
+    if not tasks:
+        raise ValueError(f"Design plan did not produce executable tasks: {plan_file}")
+    boulder = Boulder(name=slug, plan_path=str(plan_file), objective=objective, tasks=tasks)
     store.save(boulder)
     payload = {
         "boulder": slug,

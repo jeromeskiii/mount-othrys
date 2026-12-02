@@ -31,7 +31,7 @@ program
   .option('--workdir <dir>', 'working directory', '.')
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
-  .option('--verify-command <command>', 'run custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
   .option('--dry-run', 'skip Titan execution and only run requested verification')
   .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; retries?: string }) => {
@@ -142,7 +142,7 @@ program
   .option('--workdir <dir>', 'working directory', '.')
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
-  .option('--verify-command <command>', 'run custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
   .option('--dry-run', 'skip Titan execution and only run requested verification')
   .option('--json', 'output as JSON')
