@@ -382,8 +382,9 @@ Remaining risks are:
 - The local hash-chained audit trail detects ordinary edits but cannot detect a truncated tail on
   its own. A checkpoint copy outside the target workdir detects truncation and a wholesale rewrite
   of the trail with a recomputed chain, but the checkpoint lives in the same user's account, so it
-  is not independent of that account. Keep checkpoints enabled and protected; without one, a
-  truncated prefix still verifies.
+  is not independent of that account. Keep checkpoints enabled and protected; `audit-verify`
+  refuses to certify a non-empty trail without one, and it does not certify entries the
+  checkpoint has not copied.
 - The engine's default Atlas path runs `atlas design`, which creates a design boulder and returns
   an intermediate result. It does not execute the tasks. Atlas task subagents read files and list
   directories; they do not provide a delegation or write tool. Use Talos or Iapetus for
@@ -447,13 +448,14 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 
 Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 
-- TypeScript tests: **PASS** (198 engine, 15 Themis, 10 Heracles).
+- TypeScript tests: **PASS** (200 engine, 15 Themis, 10 Heracles).
 - Python tests: **PASS** (199).
 - Verifier provenance: **PASS**. Git probes disable repository hooks; a malicious `core.fsmonitor` fixture leaves no marker.
 - Python target verification: **PASS**. Declared pytest checks run, and Ruff discovery uses the executable. Failing fixtures exit non-zero; passing fixtures exit zero.
 - Atlas design path: **PASS**. The engine receives an intermediate status and a continuation path; no completed claim.
 - Kronos nested execution: **PASS** (scripted provider). A delegated write creates the target file, and a policy refusal exits non-zero.
 - Talos ambiguity: **PASS** (scripted provider). `--json` returns an intermediate question, and the engine exits non-zero.
+- Audit truncation: **PASS**. `audit-verify` exits non-zero for a non-empty trail without a checkpoint and for a trail with entries beyond the checkpoint.
 - Stop-Slop and boundary trials: **PASS** (0 violations; 5 probes, 18 checks).
 - Security posture: **NOT RUN** (Jarvis-05 absent).
 

@@ -324,8 +324,13 @@ program
         anchorError = error instanceof Error ? error.message : String(error)
       }
     }
+    const checkpointMissing = checkpoint.status === 'missing' && result.entries > 0
+    const checkpointDiverged = checkpoint.status === 'diverged'
+    const checkpointIncomplete = checkpoint.status === 'match' && checkpoint.entries < result.entries
     const valid = result.valid
-      && checkpoint.status !== 'diverged'
+      && !checkpointMissing
+      && !checkpointDiverged
+      && !checkpointIncomplete
       && (!anchor || anchorResult?.status === 'match' || (anchorResult?.status === 'missing' && result.entries === 0))
     if (opts.json) {
       console.log(JSON.stringify({
@@ -334,17 +339,22 @@ program
         checkpoint,
         ...(anchor ? { anchor: anchorResult ?? { status: 'unavailable', reason: anchorError } } : {}),
       }, null, 2))
-    } else if (result.valid) {
-      console.log(`audit trail verified: ${result.entries} entr${result.entries === 1 ? 'y' : 'ies'}`)
-    } else {
+    } else if (!result.valid) {
       console.error(`audit trail is broken at entry ${result.breakIndex}: ${result.breakReason}`)
-    }
-    if (checkpoint.status === 'diverged') {
+    } else if (checkpointMissing) {
+      console.error(
+        `audit trail is unverifiable: the checkpoint is missing for ${result.entries} entries; ` +
+        'truncation has no independent record to compare against',
+      )
+    } else if (checkpointDiverged) {
       console.error(`audit trail diverges from the checkpoint at entry ${checkpoint.index}: ${checkpoint.reason}`)
-    } else if (checkpoint.status === 'match' && checkpoint.entries < checkpoint.trailEntries) {
-      console.log(`audit checkpoint holds ${checkpoint.entries} of ${checkpoint.trailEntries} entries`)
-    } else if (!opts.json && checkpoint.status === 'missing' && result.entries > 0) {
-      console.warn('audit checkpoint is missing; the trail has no independent checkpoint')
+    } else if (checkpointIncomplete) {
+      console.error(
+        `audit trail is unverifiable: the checkpoint holds ${checkpoint.entries} of ${result.entries} entries; ` +
+        'the unanchored tail has no checkpoint copy',
+      )
+    } else {
+      console.log(`audit trail verified: ${result.entries} entr${result.entries === 1 ? 'y' : 'ies'}`)
     }
     if (anchorResult?.status === 'diverged' || anchorResult?.status === 'incomplete'
       || (anchorResult?.status === 'missing' && result.entries > 0)) {

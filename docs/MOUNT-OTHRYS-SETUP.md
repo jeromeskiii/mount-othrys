@@ -294,9 +294,10 @@ hash chain:
 ```
 
 Each entry is also copied to `~/.mount-othrys/audit-checkpoints/`, outside the target
-workdir, so a rewrite of the target's trail cannot hide from the comparison. Set
-`OTHRYS_AUDIT_CHECKPOINT_DIR` to keep the checkpoints elsewhere, or
-`OTHRYS_AUDIT_CHECKPOINT=off` to turn them off.
+workdir, so a rewrite of the target's trail cannot hide from the comparison. `audit-verify`
+refuses a non-empty trail without a checkpoint and fails when the checkpoint holds fewer
+entries than the trail. Set `OTHRYS_AUDIT_CHECKPOINT_DIR` to keep the checkpoints elsewhere,
+or `OTHRYS_AUDIT_CHECKPOINT=off` to turn them off.
 
 For a remote anchor, set `OTHRYS_AUDIT_S3_BUCKET` and `OTHRYS_AUDIT_S3_RETENTION_DAYS`.
 `OTHRYS_AUDIT_S3_REGION` and `OTHRYS_AUDIT_S3_PREFIX` override the region and the object

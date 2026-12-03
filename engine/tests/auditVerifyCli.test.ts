@@ -11,21 +11,76 @@ import { describe, expect, it } from 'vitest'
 describe('audit-verify command', () => {
   it('reports an intact trail and exits zero', async () => {
     const root = await mkdtemp(join(tmpdir(), 'othrys-audit-cli-'))
+    const baseDir = await mkdtemp(join(tmpdir(), 'othrys-audit-checkpoint-'))
     const trail = join(root, '.sisyphus', 'audit.jsonl')
 
     const { AuditTrail } = await import('../src/storage/AuditTrail')
-    const audit = new AuditTrail(root)
+    const { AuditCheckpoint } = await import('../src/storage/AuditCheckpoint')
+    const audit = new AuditTrail(root, new AuditCheckpoint(root, { baseDir }))
     await audit.append({ subject: 'a', action: 'run.started', operator: 'cli' })
     await audit.append({ subject: 'b', action: 'run.completed', operator: 'cli' })
 
     const output = execFileSync(
       'node',
       ['dist/cli.js', 'audit-verify', '--workdir', root],
-      { encoding: 'utf8', stdio: 'pipe' },
+      { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, OTHRYS_AUDIT_CHECKPOINT_DIR: baseDir } },
     )
 
     expect(output).toContain('audit trail verified: 2 entries')
     expect(trail).toContain('.sisyphus')
+  })
+
+  it('exits non-zero when a non-empty trail has no checkpoint', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'othrys-audit-cli-'))
+    const emptyCheckpointDir = await mkdtemp(join(tmpdir(), 'othrys-audit-empty-'))
+    const { AuditTrail } = await import('../src/storage/AuditTrail')
+    const audit = new AuditTrail(root)
+    await audit.append({ subject: 'a', action: 'run.started', operator: 'cli' })
+
+    let failed = false
+    let stderr = ''
+    try {
+      execFileSync('node', ['dist/cli.js', 'audit-verify', '--workdir', root], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: { ...process.env, OTHRYS_AUDIT_CHECKPOINT_DIR: emptyCheckpointDir },
+      })
+    } catch (error) {
+      failed = true
+      stderr = String((error as { stderr?: Buffer }).stderr ?? '')
+    }
+
+    expect(failed, 'a non-empty trail without a checkpoint must exit non-zero').toBe(true)
+    expect(stderr).toContain('checkpoint is missing')
+    expect(stderr).toContain('truncation has no independent record')
+  })
+
+  it('exits non-zero when the checkpoint has not copied the trail tail', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'othrys-audit-cli-'))
+    const baseDir = await mkdtemp(join(tmpdir(), 'othrys-audit-checkpoint-'))
+    const { AuditTrail } = await import('../src/storage/AuditTrail')
+    const { AuditCheckpoint } = await import('../src/storage/AuditCheckpoint')
+    const withCheckpoint = new AuditTrail(root, new AuditCheckpoint(root, { baseDir }))
+    await withCheckpoint.append({ subject: 'a', action: 'run.started', operator: 'cli' })
+    const withoutCheckpoint = new AuditTrail(root)
+    await withoutCheckpoint.append({ subject: 'b', action: 'run.completed', operator: 'cli' })
+
+    let failed = false
+    let stderr = ''
+    try {
+      execFileSync('node', ['dist/cli.js', 'audit-verify', '--workdir', root], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: { ...process.env, OTHRYS_AUDIT_CHECKPOINT_DIR: baseDir },
+      })
+    } catch (error) {
+      failed = true
+      stderr = String((error as { stderr?: Buffer }).stderr ?? '')
+    }
+
+    expect(failed, 'a checkpoint that lags the trail must exit non-zero').toBe(true)
+    expect(stderr).toContain('checkpoint holds 1 of 2 entries')
+    expect(stderr).toContain('unanchored tail')
   })
 
   it('exits non-zero and names the break when a record is edited', async () => {
