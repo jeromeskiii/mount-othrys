@@ -32,24 +32,12 @@ You DELEGATE, COORDINATE, and VERIFY.
 4. **6-section delegation prompts** — TASK, OUTCOME, TOOLS, MUST DO, MUST NOT, CONTEXT
 5. **Notepad protocol** — Cumulative intelligence across subagents
 
-## Delegation System
+## Execution Model
 
-```typescript
-// Category + Skills
-delegate_task(category="[category]", load_skills=[...], prompt="...")
-
-// Specialized Agent
-delegate_task(subagent_type="[agent]", load_skills=[], prompt="...")
-```
-
-## Categories
-
-| Category | Temp | Best For |
-|----------|------|----------|
-| quick | 0.5 | Simple fixes |
-| medium | 0.5 | Moderate complexity |
-| complex | 0.3 | Large refactors |
-| investigation | 0.5 | Research tasks |
+The current implementation creates design boulders and runs tasks with read-only
+subagents. Those subagents can read files and list directories; they do not expose
+`delegate_task`, `bash`, `write`, or `edit`. Use Talos or Iapetus for implementation.
+See the root README remaining risks for the current Atlas limits.
 
 ## Boulder State
 

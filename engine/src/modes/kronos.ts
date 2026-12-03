@@ -15,7 +15,9 @@ export const KRONOS_MODE: TitanModeSpec = {
   systemPrompt: KRONOS_SYSTEM_PROMPT,
   toolAccess: ['*'],
   toolBlocked: [],
-  writablePaths: ['.sisyphus/'],
+  // Delegated Titans inherit the parent sandbox. Kronos must therefore carry
+  // the union of the write scopes its children need, not only its own state.
+  writablePaths: ['.'],
   pythonTools: ['bash', 'read', 'write', 'edit', 'list_dir'],
   requiresPlan: false,
   requiresVerification: false,

@@ -332,20 +332,54 @@ export async function spawnPythonTitan(
       }
 
       try {
-        const parsed = JSON.parse(output)
-        if (parsed && typeof parsed === 'object' && 'output' in parsed) {
-          const nestedOutput = typeof parsed.output === 'string' ? parsed.output : undefined
-          const intermediate = nestedOutput ? parsedWorkflowStatus(nestedOutput) : undefined
-          finish({
-            output: parsed.output ?? String(output),
-            metadata: parsed.metadata ?? { mode: titan.mode },
-            passed: intermediate ? false : (parsed.passed ?? true),
-            status: parsed.status ?? intermediate?.status ?? (parsed.passed === false ? 'failed' : 'completed'),
-            checks: intermediate
-              ? [{ name: 'workflow', passed: false, detail: intermediateDetail(intermediate) }]
-              : (parsed.checks ?? []),
-          })
-          return
+        const parsed = JSON.parse(output) as Record<string, unknown>
+        if (parsed && typeof parsed === 'object') {
+          const parsedText = firstTextField(parsed, ['output', 'summary', 'message'])
+          const intermediate = parsedIntermediate(parsed)
+            ?? (parsedText ? parsedWorkflowStatus(parsedText) : parsedWorkflowStatus(output))
+          if (intermediate) {
+            finish({
+              output: parsedText ?? output,
+              metadata: typeof parsed.metadata === 'object' && parsed.metadata !== null
+                ? parsed.metadata as Record<string, unknown>
+                : { mode: titan.mode, exitCode: 0 },
+              passed: false,
+              status: 'intermediate',
+              checks: [{ name: 'workflow', passed: false, detail: intermediateDetail(intermediate) }],
+            })
+            return
+          }
+
+          const failure = parsedFailure(parsed)
+          if (failure) {
+            const checks = Array.isArray(parsed.checks)
+              ? parsed.checks as TitanOutput['checks']
+              : [{ name: 'workflow' as const, passed: false, detail: failure }]
+            const metadata: Record<string, unknown> = typeof parsed.metadata === 'object' && parsed.metadata !== null
+              ? { ...(parsed.metadata as Record<string, unknown>), error: failure }
+              : { mode: titan.mode, exitCode: 0, error: failure }
+            finish({
+              output: parsedText ?? output,
+              metadata,
+              passed: false,
+              status: 'failed',
+              checks,
+            })
+            return
+          }
+
+          if ('output' in parsed) {
+            finish({
+              output: typeof parsed.output === 'string' ? parsed.output : String(output),
+              metadata: (parsed.metadata as Record<string, unknown> | undefined) ?? { mode: titan.mode },
+              passed: parsed.passed !== false,
+              status: parsed.status === 'completed' || parsed.status === 'intermediate' || parsed.status === 'failed'
+                ? parsed.status as 'completed' | 'intermediate' | 'failed'
+                : (parsed.passed === false ? 'failed' : 'completed'),
+              checks: Array.isArray(parsed.checks) ? parsed.checks as TitanOutput['checks'] : [],
+            })
+            return
+          }
         }
       } catch {
         // Not JSON, so return the raw output
@@ -441,27 +475,56 @@ export function summarizeFailure(stderr: string, exitCode: number): string {
 interface IntermediateWorkflow {
   status: 'intermediate'
   draft?: string
+  continuation?: string
+}
+
+function firstTextField(parsed: Record<string, unknown>, fields: string[]): string | undefined {
+  for (const field of fields) {
+    const value = parsed[field]
+    if (typeof value === 'string' && value.trim()) return value
+  }
+  return undefined
 }
 
 function parsedWorkflowStatus(output: string): IntermediateWorkflow | undefined {
   try {
     const parsed = JSON.parse(output) as { phase?: string; draft?: string }
     if (parsed.phase !== 'inquiry' || typeof parsed.draft !== 'string') return undefined
-    return { status: 'intermediate', draft: parsed.draft }
+    return {
+      status: 'intermediate',
+      draft: parsed.draft,
+      continuation: `./bin/mount-othrys coeus continue ${parsed.draft}`,
+    }
   } catch {
     return undefined
   }
 }
 
+function parsedIntermediate(parsed: Record<string, unknown>): IntermediateWorkflow | undefined {
+  if (parsed.status !== 'intermediate' && parsed.phase !== 'design' && parsed.phase !== 'inquiry') {
+    return undefined
+  }
+  return {
+    status: 'intermediate',
+    ...(typeof parsed.continuation === 'string' && parsed.continuation.trim()
+      ? { continuation: parsed.continuation }
+      : {}),
+  }
+}
+
+function parsedFailure(parsed: Record<string, unknown>): string | undefined {
+  if (parsed.status !== 'failed' && parsed.passed !== false) return undefined
+  const detail = firstTextField(parsed, ['error', 'message', 'summary'])
+  return detail ?? 'Titan reported failure'
+}
+
 /**
  * A run can stop short, and the operator needs to know what to do next.
  *
- * Without the draft location the operator has "an intermediate workflow
- * state" and no way to continue.
+ * Without the continuation path the operator has "an intermediate workflow
+ * state" and no way to proceed.
  */
 function intermediateDetail(intermediate: IntermediateWorkflow): string {
   const base = 'Titan returned an intermediate workflow state'
-  return intermediate.draft
-    ? `${base}. Continue it with: ./bin/mount-othrys coeus continue ${intermediate.draft}`
-    : base
+  return intermediate.continuation ? `${base}. Continue it with: ${intermediate.continuation}` : base
 }

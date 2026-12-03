@@ -95,6 +95,15 @@ def _workdir(args: argparse.Namespace) -> Path:
     return Path(args.workdir or args.root or ".").resolve()
 
 
+def _first_policy_refusal(tool_calls: list[Any]) -> str | None:
+    """Return the first refused tool operation, if the model hit a boundary."""
+    for call in tool_calls:
+        result = str(getattr(call, "result", ""))
+        if getattr(call, "is_error", False) and result.startswith("Refused:"):
+            return result
+    return None
+
+
 def _emit(event: str, payload: dict[str, Any]) -> None:
     if event == "classify":
         print(f"  [{payload['type'].value}] {payload['reason']}", flush=True)
@@ -166,9 +175,20 @@ def cmd_ask(args: argparse.Namespace) -> None:
         prompt = f"\n# User Request\n\n{message}\n\nAsk ONE clarifying question."
         llm = _llm(args)
         ambiguous_response = llm.call(system=system, messages=[{"role": "user", "content": prompt}])
-        print(f"\n{ambiguous_response}")
         if session:
             append_message(session, "assistant", ambiguous_response, workdir)
+        if args.json:
+            _print(
+                {
+                    "status": "intermediate",
+                    "type": "ambiguous",
+                    "question": ambiguous_response,
+                    "message": ambiguous_response,
+                },
+                as_json=True,
+            )
+            return
+        print(f"\n{ambiguous_response}")
         return
 
     if args.session and session:
@@ -257,18 +277,29 @@ def cmd_ask(args: argparse.Namespace) -> None:
     if session:
         append_message(session, "assistant", result.final_text, workdir)
 
-    if not args.json:
-        print(f"\n{result.final_text}")
-    else:
-        _print(
-            {
-                "type": req_type.value,
-                "route": route.titan,
-                "summary": result.final_text[:500],
-                "iterations": result.iterations,
-            },
-            as_json=True,
-        )
+    refusal = _first_policy_refusal(result.tool_calls)
+    payload: dict[str, Any] = {
+        "type": req_type.value,
+        "route": route.titan,
+        "summary": result.final_text[:500],
+        "iterations": result.iterations,
+        "status": "failed" if refusal else "completed",
+        "passed": refusal is None,
+    }
+    if refusal:
+        payload["error"] = refusal
+
+    if args.json:
+        _print(payload, as_json=True)
+        if refusal:
+            sys.exit(2)
+        return
+
+    if refusal:
+        print(refusal, file=sys.stderr)
+        sys.exit(2)
+
+    print(f"\n{result.final_text}")
 
 
 def cmd_todos(args: argparse.Namespace) -> None:

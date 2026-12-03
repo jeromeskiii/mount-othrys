@@ -150,7 +150,7 @@ golden corpus re-runs against the Python matcher in `othrys/tests/test_routing.p
 | **Iapetus** | Full access                      | None                     |
 | **Talos**   | Full access                      | None                     |
 | **Heracles**| Full access via Talos            | None                     |
-| **Kronos**  | Full tool access; `.sisyphus/` writes | Writes outside `.sisyphus/` |
+| **Kronos**  | Full tool access; workdir writes | None |
 
 ## File Structure
 ```
@@ -384,14 +384,14 @@ Remaining risks are:
   of the trail with a recomputed chain, but the checkpoint lives in the same user's account, so it
   is not independent of that account. Keep checkpoints enabled and protected; without one, a
   truncated prefix still verifies.
-- The engine's default Atlas path runs `atlas design`, which creates a design boulder and does not
-  execute it. The engine reports that design step as completed. Treat the boulder path as
-  intermediate work, not implementation evidence, until the Atlas execution contract changes.
-  Atlas task subagents read files and list directories; they do not provide the `delegate_task`
-  capability described above.
-- Kronos dispatches nested Titans inside its `.sisyphus/` write scope. The verifier refuses
-  delegated writes outside that directory, and a refused tool call can still end in a completed
-  run. Use Talos or Iapetus for implementation until nested scope handling changes.
+- The engine's default Atlas path runs `atlas design`, which creates a design boulder and returns
+  an intermediate result. It does not execute the tasks. Atlas task subagents read files and list
+  directories; they do not provide a delegation or write tool. Use Talos or Iapetus for
+  implementation.
+- Kronos carries the target workdir write scope so its delegated Titans can write through the
+  outer sandbox. This broadens the parent scope; use Kronos only with trusted targets. A
+  tool-policy refusal in a Talos child now exits non-zero, while other tool errors remain
+  model-reported.
 - The engine treats target-provided skills as trusted input: it appends their instructions to the
   worker system prompt. Use only trusted workdirs, or keep workdir skills out of the target.
 - The native Themis adapter speaks the OpenAI-compatible API only. With `provider=anthropic` it
@@ -447,14 +447,17 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 
 Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 
-- TypeScript tests: **PASS** (195 engine, 15 Themis, 10 Heracles).
-- Python tests: **PASS** (195).
+- TypeScript tests: **PASS** (198 engine, 15 Themis, 10 Heracles).
+- Python tests: **PASS** (199).
 - Verifier provenance: **PASS**. Git probes disable repository hooks; a malicious `core.fsmonitor` fixture leaves no marker.
 - Python target verification: **PASS**. Declared pytest checks run, and Ruff discovery uses the executable. Failing fixtures exit non-zero; passing fixtures exit zero.
+- Atlas design path: **PASS**. The engine receives an intermediate status and a continuation path; no completed claim.
+- Kronos nested execution: **PASS** (scripted provider). A delegated write creates the target file, and a policy refusal exits non-zero.
+- Talos ambiguity: **PASS** (scripted provider). `--json` returns an intermediate question, and the engine exits non-zero.
 - Stop-Slop and boundary trials: **PASS** (0 violations; 5 probes, 18 checks).
 - Security posture: **NOT RUN** (Jarvis-05 absent).
 
-The Atlas design-only path and the Kronos nested-write limit remain open risks; see Remaining risks above. The counts in the 2026-11-17 section record that earlier run.
+The Atlas read-only subagent limitation remains; see Remaining risks above. The counts in the 2026-11-17 section record that earlier run.
 
 ### 2026-11-17 validation
 

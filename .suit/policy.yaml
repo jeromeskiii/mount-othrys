@@ -103,8 +103,10 @@ titan_writable_paths:
     - .
   heracles:
     - .
+  # Kronos dispatches children inside its sandbox, so it carries the union of
+  # the write scopes its delegated Titans need.
   kronos:
-    - .sisyphus/
+    - .
 
 # The Python tools each Titan's worker may call. An empty list means the
 # worker gets no tools at all.

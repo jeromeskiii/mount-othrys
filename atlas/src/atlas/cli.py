@@ -295,11 +295,15 @@ Analyze the existing repository and produce an implementation-ready design for:
     boulder = Boulder(name=slug, plan_path=str(plan_file), objective=objective, tasks=tasks)
     store.save(boulder)
     payload = {
+        "status": "intermediate",
+        "phase": "design",
         "boulder": slug,
         "objective": prompt,
         "plan": str(plan_file),
         "tasks": len(boulder.tasks),
         "state_file": str(store.state_path(slug)),
+        "message": f"Design boulder created: {slug}. No tasks executed.",
+        "continuation": f"./bin/mount-othrys atlas run {slug}",
     }
     if args.json:
         _print(payload, as_json=True)
@@ -307,6 +311,8 @@ Analyze the existing repository and produce an implementation-ready design for:
         print(f"Atlas Design Boulder created: {slug}")
         print(f"  Plan: {plan_file}")
         print(f"  Objective: {prompt}")
+        print("  Tasks executed: 0 (design only)")
+        print(f"  Continue with: atlas run {slug}")
 
 
 def main() -> None:

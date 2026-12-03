@@ -216,6 +216,18 @@ describe('engine context propagation (MF-1)', () => {
     expect(invocation.env.OTHRYS_WRITABLE_PATHS).toBe('.sisyphus/')
   })
 
+  it('gives Kronos the workdir scope its delegated Titans need', () => {
+    const invocation = buildTitanInvocation(
+      { ...TITAN_REGISTRY.kronos },
+      { prompt: 'coordinate this release', workdir: sandbox },
+      '/repo',
+      {},
+      {},
+    )
+
+    expect(invocation.env.OTHRYS_WRITABLE_PATHS).toBe('.')
+  })
+
   it('confines the Python worker process to its declared write roots', async () => {
     const script = join(sandbox, 'restricted-worker.sh')
     const outsideScope = join(sandbox, 'outside-scope.txt')
@@ -300,5 +312,42 @@ describe('engine context propagation (MF-1)', () => {
     expect(result.status).toBe('intermediate')
     expect(result.passed).toBe(false)
     expect(result.checks[0]?.name).toBe('workflow')
+    expect(result.checks[0]?.detail).toContain('coeus continue /tmp/draft.md')
+  })
+
+  it('marks a top-level design response as intermediate with its continuation', async () => {
+    const script = join(sandbox, 'design-response.sh')
+    writeFileSync(
+      script,
+      `#!/bin/sh\nprintf '%s' '{"status":"intermediate","phase":"design","message":"Design boulder created: demo. No tasks executed.","continuation":"./bin/mount-othrys atlas run demo"}'\n`,
+      'utf8',
+    )
+    chmodSync(script, 0o755)
+
+    const titan: TitanConfig = { ...TITAN_REGISTRY.atlas, pythonBinary: script }
+    const result = await spawnPythonTitan(titan, { ...routed, workdir: sandbox }, '/repo', {}, {})
+
+    expect(result.status).toBe('intermediate')
+    expect(result.passed).toBe(false)
+    expect(result.output).toBe('Design boulder created: demo. No tasks executed.')
+    expect(result.checks[0]?.detail).toContain('atlas run demo')
+  })
+
+  it('marks a top-level failed response as failed', async () => {
+    const script = join(sandbox, 'failed-response.sh')
+    writeFileSync(
+      script,
+      `#!/bin/sh\nprintf '%s' '{"status":"failed","passed":false,"summary":"tool refused","error":"Refused: outside writable scope"}'\n`,
+      'utf8',
+    )
+    chmodSync(script, 0o755)
+
+    const titan: TitanConfig = { ...TITAN_REGISTRY.talos, pythonBinary: script }
+    const result = await spawnPythonTitan(titan, { ...routed, workdir: sandbox }, '/repo', {}, {})
+
+    expect(result.status).toBe('failed')
+    expect(result.passed).toBe(false)
+    expect(result.output).toBe('tool refused')
+    expect(result.checks[0]?.detail).toBe('Refused: outside writable scope')
   })
 })

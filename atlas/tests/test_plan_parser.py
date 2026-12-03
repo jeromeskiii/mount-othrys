@@ -1,5 +1,8 @@
 import argparse
+import json
 from pathlib import Path
+
+import pytest
 
 from atlas import cli
 from atlas.plan_parser import parse_plan, _slug, _looks_runnable
@@ -150,3 +153,26 @@ def test_design_emits_a_plan_the_parser_can_consume(tmp_path: Path) -> None:
     assert tasks[0].title == "Design architecture"
     assert tasks[0].steps
     assert "architecture design" in tasks[0].deliverable
+
+
+def test_design_reports_intermediate_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = argparse.Namespace(root=str(tmp_path), name="demo design", json=True)
+
+    cli.cmd_design(args)
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert payload["status"] == "intermediate"
+    assert payload["phase"] == "design"
+    assert payload["tasks"] == 1
+    assert payload["continuation"] == "./bin/mount-othrys atlas run demo-design"
+
+
+def test_subagent_prompt_matches_the_read_only_tool_contract() -> None:
+    from atlas.prompts import SUBAGENT_SYSTEM
+
+    available = SUBAGENT_SYSTEM.split("Available tools:", 1)[1].splitlines()[0].strip()
+    assert available == "read, list_dir."
+    assert "no write, edit, or bash tool" in SUBAGENT_SYSTEM

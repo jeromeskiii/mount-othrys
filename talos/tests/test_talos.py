@@ -1,4 +1,10 @@
+import argparse
+import json
+from types import SimpleNamespace
+
+from talos import cli
 from talos.classifier import classify, RequestType
+from talos.cli import _first_policy_refusal
 
 
 def test_trivial_classification():
@@ -29,6 +35,47 @@ def test_ambiguous_classification():
 def test_multi_signal_explicit_wins():
     rtype, reason = classify("change line 42 in auth.py and add caching to the login handler")
     assert rtype == RequestType.EXPLICIT
+
+
+def test_policy_refusal_detection():
+    refused = [
+        SimpleNamespace(is_error=False, result="ok"),
+        SimpleNamespace(is_error=True, result="Refused: path is outside the writable scope"),
+    ]
+    assert _first_policy_refusal(refused) == "Refused: path is outside the writable scope"
+    assert _first_policy_refusal([SimpleNamespace(is_error=False, result="ok")]) is None
+
+
+def test_ambiguous_json_is_intermediate(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    class FakeLLM:
+        def call(self, **_kwargs):
+            return "Which option did you mean?"
+
+    monkeypatch.setattr(cli, "_llm", lambda _args: FakeLLM())
+    args = argparse.Namespace(
+        workdir=str(tmp_path),
+        root=".",
+        session=False,
+        session_id=None,
+        message="maybe unsure perhaps",
+        stdin=False,
+        json=True,
+        titan=None,
+        titan_args=[],
+        model=None,
+        api_key=None,
+        thinking_budget=32_000,
+        max_tokens=16_000,
+    )
+
+    cli.cmd_ask(args)
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "intermediate"
+    assert payload["type"] == "ambiguous"
+    assert payload["message"] == "Which option did you mean?"
 
 
 def test_delegation_prompt_structure():
