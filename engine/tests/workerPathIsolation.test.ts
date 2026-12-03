@@ -68,6 +68,19 @@ describe('worker import isolation', () => {
     expect(invocation.env.custom).toBeUndefined()
   })
 
+  it('forwards an alternate Anthropic base URL to Anthropic workers', () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://anthropic.example.test')
+    try {
+      const invocation = buildTitanInvocation(TITAN_REGISTRY.talos, input, rootDir, {}, {
+        anthropic: 'fixture',
+      }, { provider: 'anthropic' })
+
+      expect(invocation.env.ANTHROPIC_BASE_URL).toBe('https://anthropic.example.test')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('does not copy unrelated parent environment variables', () => {
     vi.stubEnv('MOUNT_TEST_MARKER', 'fixture-value')
     try {

@@ -1,5 +1,6 @@
 import { TitanMode } from '../modes/types.js'
 import { TitanAdapter, TitanInput, TitanOutput } from './types.js'
+import { AnthropicProvider } from '../providers/AnthropicProvider.js'
 import { CodexProvider } from '../providers/CodexProvider.js'
 import { OpenAIProvider } from '../providers/OpenAIProvider.js'
 import type { LLMProvider } from '../providers/LLMProvider.js'
@@ -36,10 +37,11 @@ export interface ThemisAdapterOptions {
    *
    * `openai` talks to the hosted API. `humanizer` talks to a local
    * llama-server, which serves an OpenAI-compatible API under `/v1`, so the
-   * same client takes a different endpoint and no key. `codex` delegates the
-   * request to the Codex CLI and its ChatGPT OAuth session.
+   * same client takes a different endpoint and no key. `anthropic` uses the
+   * Anthropic Messages API. `codex` delegates the request to the Codex CLI and
+   * its ChatGPT OAuth session.
    */
-  backend?: 'openai' | 'humanizer' | 'codex'
+  backend?: 'anthropic' | 'openai' | 'humanizer' | 'codex'
   humanizerBaseUrl?: string
   /**
    * Injection seam for tests. Defaults to an OpenAI-backed provider; supplying
@@ -66,16 +68,22 @@ export class ThemisAdapter implements TitanAdapter {
             defaultModel: options.model ?? 'local-model',
             timeoutMs: options.timeoutMs,
           })
-        : options.backend === 'codex'
-          ? new CodexProvider({
-              ...(options.model ? { model: options.model } : {}),
+        : options.backend === 'anthropic'
+          ? new AnthropicProvider({
+              apiKey: options.apiKey,
+              ...(options.model ? { defaultModel: options.model } : {}),
               timeoutMs: options.timeoutMs,
             })
-          : new OpenAIProvider({
-              apiKey: options.apiKey,
-              defaultModel: options.model ?? 'gpt-4o',
-              timeoutMs: options.timeoutMs,
-            }))
+          : options.backend === 'codex'
+            ? new CodexProvider({
+                ...(options.model ? { model: options.model } : {}),
+                timeoutMs: options.timeoutMs,
+              })
+            : new OpenAIProvider({
+                apiKey: options.apiKey,
+                defaultModel: options.model ?? 'gpt-4o',
+                timeoutMs: options.timeoutMs,
+              }))
   }
 
   async execute(input: TitanInput): Promise<TitanOutput> {

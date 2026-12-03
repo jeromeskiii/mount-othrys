@@ -264,8 +264,12 @@ Themis has a separate native backend:
 | Backend | Backend process | Credential |
 |---------|-----------------|------------|
 | `openai` (default) | OpenAI-compatible HTTP | `OPENAI_API_KEY` |
+| `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` |
 | `humanizer` | local llama-server | none |
 | `codex` | Codex CLI subprocess | Codex ChatGPT OAuth |
+
+Setting `provider=anthropic` also selects the Anthropic Themis backend. `themisBackend` can
+override that choice; `themisModel` overrides the backend model.
 
 ```bash
 codex login                       # once per machine
@@ -418,10 +422,10 @@ Remaining risks are:
 - Target-provided skills stay opt-in: the engine ignores workdir `.agents`/`.claude` skills unless
   `OTHRYS_TRUST_WORKDIR_SKILLS=1`. Enable that only for trusted targets; the installation's own
   `.agents/skills/` remains the fallback.
-- The native Themis adapter uses the separate `themisBackend` setting. With `provider=anthropic`
-  and no override it still asks for an OpenAI key; choose `themisBackend=openai`, `humanizer`, or
-  `codex` in the setting. Codex runs read-only, applies only to Themis, and inherits the
-  trusted-workdir assumption because project instructions can influence Codex.
+- The native Themis adapter uses `themisBackend`, which follows `provider` unless overridden.
+  Codex runs read-only, applies only to Themis, and inherits the trusted-workdir assumption
+  because project instructions can influence Codex. The Anthropic backend uses
+  `ANTHROPIC_API_KEY` and maps a GPT/Codex default model id to `claude-opus-4-5`.
 - Python target verification runs pytest and Ruff when the target's pyproject configures them. A
   target Python environment without those tools reports `blocked`; the verifier does not install
   them.
@@ -473,7 +477,7 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 
 Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 
-- TypeScript tests: **PASS** (211 engine, 15 Themis, 10 Heracles).
+- TypeScript tests: **PASS** (220 engine, 15 Themis, 10 Heracles).
 - Python tests: **PASS** (199).
 - Verifier provenance: **PASS**. Git probes disable repository hooks; a malicious `core.fsmonitor` fixture leaves no marker.
 - Python target verification: **PASS**. Declared pytest checks run, and Ruff discovery uses the executable. Failing fixtures exit non-zero; passing fixtures exit zero.
@@ -483,6 +487,7 @@ Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 - Audit truncation: **PASS**. `audit-verify` exits non-zero for a non-empty trail without a checkpoint and for a trail with entries beyond the checkpoint.
 - Target-skill trust: **PASS**. The engine ignores a workdir skill by default and loads it only with `OTHRYS_TRUST_WORKDIR_SKILLS=1`.
 - Codex OAuth Themis backend: **PASS** (fake Codex CLI and live ChatGPT OAuth). The tests cover read-only arguments, stdin prompt, minimal environment, timeout, cancellation, and login failures. A live Themis run returned the requested marker through `themisBackend=codex`.
+- Anthropic Themis backend: **PASS** (fake Messages API). The tests cover request shape, headers, system handling, usage, errors, and model mapping. No Anthropic credential was available for a live call.
 - Stop-Slop and boundary trials: **PASS** (0 violations; 5 probes, 18 checks).
 - Security posture: **NOT RUN** (Jarvis-05 absent).
 

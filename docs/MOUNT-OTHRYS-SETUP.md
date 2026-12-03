@@ -77,8 +77,9 @@ export OPENAI_API_KEY=sk-...
 | `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` |
 | `humanizer` | a local `llama-server` at `http://127.0.0.1:8080/v1` | none |
 
-Themis has a separate native backend. Codex OAuth is available only for Themis and only when
-the Codex CLI is installed and logged in:
+Themis follows the selected provider by default, including `provider=anthropic`. Override it
+with `themisBackend=openai`, `anthropic`, `humanizer`, or `codex`. Codex OAuth is available only
+for Themis and only when the Codex CLI is installed and logged in:
 
 ```sh
 codex login
@@ -385,7 +386,8 @@ variables change how a run behaves:
 | Variable | Effect |
 |---|---|
 | `OPENAI_API_KEY` | credential for the `openai` provider |
-| `ANTHROPIC_API_KEY` | credential for the `anthropic` provider |
+| `ANTHROPIC_API_KEY` | credential for the `anthropic` provider and Themis backend |
+| `ANTHROPIC_BASE_URL` | alternate Anthropic Messages API base URL |
 | `OTHRYS_PROVIDER` | `anthropic`, `openai`, or `humanizer`; overrides the config for one run |
 | `OTHRYS_HUMANIZER_URL` | llama-server base URL (default `http://127.0.0.1:8080`) |
 | `OTHRYS_HUMANIZER_MODEL` | model id sent to that server (default `local-model`) |

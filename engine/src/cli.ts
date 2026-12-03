@@ -9,7 +9,15 @@ import { WorkflowRunner, workflowSucceeded } from './workflow/runner.js'
 import { PythonTitanAdapter } from './adapters/python-adapter.js'
 import { ThemisAdapter } from './adapters/themis-adapter.js'
 import { TitanAdapter } from './adapters/types.js'
-import { loadConfig, readConfigFile, resolveThemisBackend, resolveVenvs, configPath, writeConfigFile } from './config.js'
+import {
+  loadConfig,
+  readConfigFile,
+  resolveProviderModel,
+  resolveThemisBackend,
+  resolveVenvs,
+  configPath,
+  writeConfigFile,
+} from './config.js'
 import { FileRunJournal } from './storage/RunJournal.js'
 import { AuditTrail } from './storage/AuditTrail.js'
 import { AuditCheckpoint, checkpointsEnabled } from './storage/AuditCheckpoint.js'
@@ -414,12 +422,21 @@ function reportUnknownTitan(error: unknown): boolean {
 
 function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<string, string>): Map<string, TitanAdapter> {
   const adapters = new Map<string, TitanAdapter>()
-  const defaultApiKey = config.apiKeys['default'] ?? process.env.OPENAI_API_KEY ?? ''
+  const openaiApiKey = config.apiKeys['openai']
+    ?? config.apiKeys['OPENAI_API_KEY']
+    ?? config.apiKeys['default']
+    ?? process.env.OPENAI_API_KEY
+    ?? ''
+  const anthropicApiKey = config.apiKeys['anthropic']
+    ?? config.apiKeys['ANTHROPIC_API_KEY']
+    ?? config.apiKeys['default']
+    ?? process.env.ANTHROPIC_API_KEY
+    ?? ''
   const persisted = readConfigFile(config.rootDir)
   const themisBackend = resolveThemisBackend(config)
   const pythonSettings = {
     provider: config.provider,
-    model: config.defaultModel,
+    model: resolveProviderModel(config.provider, config.defaultModel),
     ...(persisted.thinkingBudget === undefined ? {} : { thinkingBudget: persisted.thinkingBudget }),
     ...(config.provider === 'openai' || persisted.maxTokens !== undefined
       ? { maxTokens: persisted.maxTokens ?? config.maxTokens }
@@ -429,11 +446,21 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
 
   for (const [, titan] of Object.entries(TITAN_REGISTRY)) {
     if (titan.adapterType === 'native' && titan.mode === TitanMode.THEMIS) {
+      const codexOrAnthropic = themisBackend === 'codex' || themisBackend === 'anthropic'
+      const themisModel = codexOrAnthropic
+        ? persisted.themisModel
+          ? (themisBackend === 'anthropic'
+              ? resolveProviderModel('anthropic', persisted.themisModel)
+              : persisted.themisModel)
+          : undefined
+        : titan.model
       adapters.set(titan.mode, new ThemisAdapter({
-        apiKey: defaultApiKey,
-        ...(themisBackend === 'codex'
-          ? (persisted.themisModel ? { model: persisted.themisModel } : {})
-          : { model: titan.model }),
+        apiKey: themisBackend === 'anthropic'
+          ? anthropicApiKey
+          : themisBackend === 'codex' || themisBackend === 'humanizer'
+            ? ''
+            : openaiApiKey,
+        ...(themisModel ? { model: themisModel } : {}),
         timeoutMs: config.timeout * 1000,
         maxTokens: config.maxTokens,
         backend: themisBackend,
@@ -553,8 +580,14 @@ configCmd
       process.exitCode = 1
       return
     }
-    if (key === 'themisBackend' && value !== 'openai' && value !== 'humanizer' && value !== 'codex') {
-      console.error(`'themisBackend' expects openai, humanizer, or codex, got '${value}'`)
+    if (
+      key === 'themisBackend'
+      && value !== 'anthropic'
+      && value !== 'openai'
+      && value !== 'humanizer'
+      && value !== 'codex'
+    ) {
+      console.error(`'themisBackend' expects anthropic, openai, humanizer, or codex, got '${value}'`)
       process.exitCode = 1
       return
     }

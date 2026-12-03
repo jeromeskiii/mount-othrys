@@ -8,6 +8,7 @@ import {
   configPath,
   loadConfig,
   readConfigFile,
+  resolveProviderModel,
   resolveThemisBackend,
   resolveVenvs,
   writeConfigFile,
@@ -196,7 +197,14 @@ describe('engine config persistence (D-9)', () => {
     expect(config.themisBackend).toBeUndefined()
     expect(resolveThemisBackend(config)).toBe('humanizer')
     expect(resolveThemisBackend(loadConfig({ rootDir: root, provider: 'openai' }))).toBe('openai')
-    expect(resolveThemisBackend(loadConfig({ rootDir: root, provider: 'anthropic' }))).toBe('openai')
+    expect(resolveThemisBackend(loadConfig({ rootDir: root, provider: 'anthropic' }))).toBe('anthropic')
+  })
+
+  it('maps GPT model defaults away from the Anthropic API', () => {
+    expect(resolveProviderModel('anthropic', 'gpt-4o-mini')).toBe('claude-opus-4-5')
+    expect(resolveProviderModel('anthropic', 'codex-mini')).toBe('claude-opus-4-5')
+    expect(resolveProviderModel('anthropic', 'claude-sonnet-4-5')).toBe('claude-sonnet-4-5')
+    expect(resolveProviderModel('openai', 'gpt-4o-mini')).toBe('gpt-4o-mini')
   })
 
   it('drops an invalid Themis backend instead of persisting it', () => {

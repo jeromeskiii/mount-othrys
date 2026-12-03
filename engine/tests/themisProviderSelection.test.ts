@@ -51,6 +51,29 @@ describe('themis provider selection', () => {
     expect(url).toBe('http://127.0.0.1:8080/v1/chat/completions')
   })
 
+  it('uses the Anthropic Messages API when the Anthropic backend is selected', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      model: 'claude-test',
+      content: [{ type: 'text', text: 'anthropic answer' }],
+      usage: { input_tokens: 3, output_tokens: 2 },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const adapter = new ThemisAdapter({
+      apiKey: 'anthropic-key',
+      backend: 'anthropic',
+      model: 'claude-test',
+    })
+    const result = await adapter.execute(input)
+
+    expect(result.passed).toBe(true)
+    expect(result.output).toBe('anthropic answer')
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('https://api.anthropic.com/v1/messages')
+    expect((init.headers as Record<string, string>)['x-api-key']).toBe('anthropic-key')
+    vi.unstubAllGlobals()
+  })
+
   it('does not need a credential for the local server', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       model: 'local-model',
