@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { TitanRole, VerificationCheck, VerificationResult, WorkflowPhase, WorkflowResult } from '../modes/types.js'
 import { TitanAdapter, TitanInput } from '../adapters/types.js'
 import { Router } from '../router.js'
@@ -8,7 +8,7 @@ import { createRunId } from '../storage/RunJournal.js'
 import type { RunJournal } from '../storage/RunJournal.js'
 import { AUDIT_ACTIONS, AUDIT_OPERATORS } from '../storage/AuditTrail.js'
 import type { AuditTrail } from '../storage/AuditTrail.js'
-import { discoverSkills, SkillRegistry } from '../skills/index.js'
+import { discoverSkills, SkillRegistry, workdirSkillsTrusted } from '../skills/index.js'
 
 export interface WorkflowRunnerOptions {
   workdir?: string
@@ -100,11 +100,15 @@ export class WorkflowRunner {
       const primarySkillsDir = join(targetWorkdir, '.agents', 'skills')
       const claudeSkillsDir = join(targetWorkdir, '.claude', 'skills')
       const fallbackSkillsDir = join(options.rootDir, '.agents', 'skills')
-      const skills = await discoverSkills(primarySkillsDir)
-      if (skills.length === 0) {
+      // A target's SKILL.md reaches the worker's system prompt, so treat it as
+      // untrusted unless the caller opts in or the target is the installation.
+      const targetSkillsTrusted = workdirSkillsTrusted()
+        || resolve(targetWorkdir) === resolve(options.rootDir)
+      const skills = targetSkillsTrusted ? await discoverSkills(primarySkillsDir) : []
+      if (targetSkillsTrusted && skills.length === 0) {
         skills.push(...(await discoverSkills(claudeSkillsDir)))
       }
-      if (skills.length === 0 && primarySkillsDir !== fallbackSkillsDir) {
+      if (skills.length === 0 && resolve(primarySkillsDir) !== resolve(fallbackSkillsDir)) {
         skills.push(...(await discoverSkills(fallbackSkillsDir)))
       }
       const skillRegistry = new SkillRegistry(skills)

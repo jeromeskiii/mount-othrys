@@ -7,6 +7,8 @@ import {
   loadSkillFromFile,
   discoverSkills,
   SkillRegistry,
+  TRUST_WORKDIR_SKILLS_ENV_VAR,
+  workdirSkillsTrusted,
 } from '../src/skills/index'
 
 describe('Skills Module', () => {
@@ -125,5 +127,14 @@ Performance instructions.`,
     expect(formatted).toContain('## Active Domain Skills')
     expect(formatted).toContain('### Domain Skill: idor-scanner')
     expect(formatted).toContain('Verify tenant scoping on every query.')
+  })
+
+  it('trusts workdir skills only on an explicit opt-in', () => {
+    expect(workdirSkillsTrusted({})).toBe(false)
+    expect(workdirSkillsTrusted({ [TRUST_WORKDIR_SKILLS_ENV_VAR]: '' })).toBe(false)
+    expect(workdirSkillsTrusted({ [TRUST_WORKDIR_SKILLS_ENV_VAR]: '0' })).toBe(false)
+    expect(workdirSkillsTrusted({ [TRUST_WORKDIR_SKILLS_ENV_VAR]: '1' })).toBe(true)
+    expect(workdirSkillsTrusted({ [TRUST_WORKDIR_SKILLS_ENV_VAR]: 'true' })).toBe(true)
+    expect(workdirSkillsTrusted({ [TRUST_WORKDIR_SKILLS_ENV_VAR]: 'YES' })).toBe(true)
   })
 })

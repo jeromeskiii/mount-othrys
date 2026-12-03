@@ -393,8 +393,9 @@ Remaining risks are:
   outer sandbox. This broadens the parent scope; use Kronos only with trusted targets. A
   tool-policy refusal in a Talos child now exits non-zero, while other tool errors remain
   model-reported.
-- The engine treats target-provided skills as trusted input: it appends their instructions to the
-  worker system prompt. Use only trusted workdirs, or keep workdir skills out of the target.
+- Target-provided skills stay opt-in: the engine ignores workdir `.agents`/`.claude` skills unless
+  `OTHRYS_TRUST_WORKDIR_SKILLS=1`. Enable that only for trusted targets; the installation's own
+  `.agents/skills/` remains the fallback.
 - The native Themis adapter speaks the OpenAI-compatible API only. With `provider=anthropic` it
   fails asking for an OpenAI key; set `provider=openai` or `humanizer` for Themis.
 - Python target verification runs pytest and Ruff when the target's pyproject configures them. A
@@ -448,7 +449,7 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 
 Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 
-- TypeScript tests: **PASS** (200 engine, 15 Themis, 10 Heracles).
+- TypeScript tests: **PASS** (202 engine, 15 Themis, 10 Heracles).
 - Python tests: **PASS** (199).
 - Verifier provenance: **PASS**. Git probes disable repository hooks; a malicious `core.fsmonitor` fixture leaves no marker.
 - Python target verification: **PASS**. Declared pytest checks run, and Ruff discovery uses the executable. Failing fixtures exit non-zero; passing fixtures exit zero.
@@ -456,6 +457,7 @@ Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 - Kronos nested execution: **PASS** (scripted provider). A delegated write creates the target file, and a policy refusal exits non-zero.
 - Talos ambiguity: **PASS** (scripted provider). `--json` returns an intermediate question, and the engine exits non-zero.
 - Audit truncation: **PASS**. `audit-verify` exits non-zero for a non-empty trail without a checkpoint and for a trail with entries beyond the checkpoint.
+- Target-skill trust: **PASS**. The engine ignores a workdir skill by default and loads it only with `OTHRYS_TRUST_WORKDIR_SKILLS=1`.
 - Stop-Slop and boundary trials: **PASS** (0 violations; 5 probes, 18 checks).
 - Security posture: **NOT RUN** (Jarvis-05 absent).
 

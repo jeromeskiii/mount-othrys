@@ -107,12 +107,17 @@ verification commands inside it.
 ./bin/mount-othrys ask --workdir /path/to/project "fix the auth bug"
 ```
 
-A target can carry skills that shape the Titan's prompt. Discovery looks in this order and
-stops at the first directory that holds a skill:
+A target can carry skills, but the engine ignores workdir skills by default because their
+instructions reach the worker's system prompt. Set `OTHRYS_TRUST_WORKDIR_SKILLS=1` only for a
+trusted target. With that opt-in, discovery looks in this order and stops at the first directory
+that holds a skill:
 
 1. `<workdir>/.agents/skills/`
 2. `<workdir>/.claude/skills/`
 3. `<mount-othrys-root>/.agents/skills/`
+
+The installation's own `.agents/skills/` remains the trusted fallback when the target
+contributes nothing.
 
 Each skill is a directory containing a `SKILL.md`:
 
@@ -370,6 +375,7 @@ variables change how a run behaves:
 | `OTHRYS_HUMANIZER_MODEL` | model id sent to that server (default `local-model`) |
 | `OPENAI_MODEL` | model id used on the OpenAI path when the config model names a Claude model |
 | `OTHRYS_WORKER_NETWORK` | `allow` (default) or `deny`; any other value denies |
+| `OTHRYS_TRUST_WORKDIR_SKILLS` | `1`, `true`, or `yes` loads target `.agents`/`.claude` skills; default ignores them |
 | `OTHRYS_PYTHON` | interpreter that runs the sandbox (default `python3`) |
 | `OTHRYS_EVENT_STREAM` | internal worker-to-engine tool-event channel; set by the engine |
 | `OTHRYS_MAX_FILE_BYTES` | `RLIMIT_FSIZE` ceiling on a worker |
