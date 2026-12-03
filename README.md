@@ -478,9 +478,10 @@ and the [`docs/validation/`](docs/validation/) evidence archive.
 Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
 
 - TypeScript tests: **PASS** (220 engine, 15 Themis, 10 Heracles).
-- Python tests: **PASS** (199).
+- Python tests: **PASS** (203).
 - Verifier provenance: **PASS**. Git probes disable repository hooks; a malicious `core.fsmonitor` fixture leaves no marker.
 - Python target verification: **PASS**. Declared pytest checks run, and Ruff discovery uses the executable. Failing fixtures exit non-zero; passing fixtures exit zero.
+- Empty writable scope: **PASS**. `OTHRYS_WRITABLE_PATHS=""` refuses the write tool instead of falling back to the workdir.
 - Atlas design path: **PASS**. The engine receives an intermediate status and a continuation path; no completed claim.
 - Kronos nested execution: **PASS** (scripted provider). A delegated write creates the target file, and a policy refusal exits non-zero.
 - Talos ambiguity: **PASS** (scripted provider). `--json` returns an intermediate question, and the engine exits non-zero.

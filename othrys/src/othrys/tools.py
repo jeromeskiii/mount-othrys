@@ -79,10 +79,17 @@ def narrow_by_env(package_default: frozenset[str]) -> frozenset[str]:
 
 
 def writable_roots_from_env(workdir: Path) -> tuple[str, ...]:
-    """Resolve engine-provided write roots without changing direct CLI defaults."""
+    """Resolve engine-provided write roots without changing direct CLI defaults.
+
+    An unset variable keeps the direct-CLI default of the workdir. A present
+    empty value is an explicit read-only grant; treating it as "." would turn a
+    read-only request into full workdir writes.
+    """
     raw = os.environ.get(WRITABLE_PATHS_ENV_VAR)
-    if raw is None or not raw.strip():
+    if raw is None:
         return (".",)
+    if not raw.strip():
+        return ()
 
     roots: list[str] = []
     for part in raw.split(","):
@@ -97,9 +104,9 @@ def writable_roots_from_env(workdir: Path) -> tuple[str, ...]:
             resolved.relative_to(workdir.resolve())
         except ValueError as error:
             raise ValueError(f"{WRITABLE_PATHS_ENV_VAR} escapes the workdir: {root}") from error
-        roots.append(root or ".")
+        roots.append(root)
 
-    return tuple(roots) or (".",)
+    return tuple(roots)
 
 
 def _truncate(s: str, limit: int = MAX_OUTPUT_CHARS) -> str:

@@ -17,10 +17,12 @@ import pytest
 from othrys.tools import (
     ALL_TOOLS,
     ALLOWED_TOOLS_ENV_VAR,
+    WRITABLE_PATHS_ENV_VAR,
     ToolContext,
     make_dispatcher,
     narrow_by_env,
     tool_specs,
+    writable_roots_from_env,
 )
 
 
@@ -143,3 +145,49 @@ def test_advertised_specs_match_the_narrowed_grant(
     assert names == {"read", "list_dir"}
     assert "bash" not in names
     assert "write" not in names
+
+
+def test_unset_writable_paths_keep_the_direct_cli_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(WRITABLE_PATHS_ENV_VAR, raising=False)
+    assert writable_roots_from_env(tmp_path) == (".",)
+
+
+def test_blank_writable_paths_is_explicitly_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(WRITABLE_PATHS_ENV_VAR, "")
+    _set_grant(monkeypatch, None)
+
+    assert writable_roots_from_env(tmp_path) == ()
+    context = ToolContext.from_env(tmp_path)
+    assert context.writable_paths == ()
+    output, is_error = make_dispatcher(context)("write", {
+        "path": "should-not-exist.txt",
+        "content": "denied",
+    })
+
+    assert is_error
+    assert "outside the writable scope" in output
+    assert not (tmp_path / "should-not-exist.txt").exists()
+
+
+def test_explicit_writable_roots_are_preserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(WRITABLE_PATHS_ENV_VAR, " .sisyphus , .cache ")
+
+    assert writable_roots_from_env(tmp_path) == (".sisyphus", ".cache")
+
+
+def test_unsafe_writable_roots_are_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(WRITABLE_PATHS_ENV_VAR, "/tmp/outside")
+    with pytest.raises(ValueError, match="unsafe path"):
+        writable_roots_from_env(tmp_path)
+
+    monkeypatch.setenv(WRITABLE_PATHS_ENV_VAR, "../outside")
+    with pytest.raises(ValueError, match="unsafe path"):
+        writable_roots_from_env(tmp_path)
