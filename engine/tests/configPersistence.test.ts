@@ -8,6 +8,7 @@ import {
   configPath,
   loadConfig,
   readConfigFile,
+  resolveThemisBackend,
   resolveVenvs,
   writeConfigFile,
 } from '../src/config'
@@ -170,5 +171,41 @@ describe('engine config persistence (D-9)', () => {
   it('stores the config outside any git-tracked path', () => {
     const root = scratchRoot()
     expect(configPath(root).replace(/\\/g, '/')).toContain('/.othrys/config.json')
+  })
+
+  it('persists the Themis backend independently of the Python provider', () => {
+    const root = scratchRoot()
+    writeConfigFile(root, {
+      provider: 'anthropic',
+      themisBackend: 'codex',
+      themisModel: 'gpt-6-sol',
+    })
+
+    const config = loadConfig({ rootDir: root })
+    expect(config.provider).toBe('anthropic')
+    expect(config.themisBackend).toBe('codex')
+    expect(config.themisModel).toBe('gpt-6-sol')
+    expect(resolveThemisBackend(config)).toBe('codex')
+  })
+
+  it('keeps the old humanizer-to-Themis behaviour when the backend is unset', () => {
+    const root = scratchRoot()
+    writeConfigFile(root, { provider: 'humanizer' })
+
+    const config = loadConfig({ rootDir: root })
+    expect(config.themisBackend).toBeUndefined()
+    expect(resolveThemisBackend(config)).toBe('humanizer')
+    expect(resolveThemisBackend(loadConfig({ rootDir: root, provider: 'openai' }))).toBe('openai')
+    expect(resolveThemisBackend(loadConfig({ rootDir: root, provider: 'anthropic' }))).toBe('openai')
+  })
+
+  it('drops an invalid Themis backend instead of persisting it', () => {
+    const root = scratchRoot()
+    const file = writeConfigFile(root, {
+      themisBackend: 'not-a-backend' as unknown as 'codex',
+    })
+
+    expect(JSON.parse(readFileSync(file, 'utf8')).themisBackend).toBeUndefined()
+    expect(loadConfig({ rootDir: root }).themisBackend).toBeUndefined()
   })
 })

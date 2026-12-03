@@ -1,5 +1,6 @@
 import { TitanMode } from '../modes/types.js'
 import { TitanAdapter, TitanInput, TitanOutput } from './types.js'
+import { CodexProvider } from '../providers/CodexProvider.js'
 import { OpenAIProvider } from '../providers/OpenAIProvider.js'
 import type { LLMProvider } from '../providers/LLMProvider.js'
 import { resolveSystemPrompt } from './engineContext.js'
@@ -35,9 +36,10 @@ export interface ThemisAdapterOptions {
    *
    * `openai` talks to the hosted API. `humanizer` talks to a local
    * llama-server, which serves an OpenAI-compatible API under `/v1`, so the
-   * same client takes a different endpoint and no key.
+   * same client takes a different endpoint and no key. `codex` delegates the
+   * request to the Codex CLI and its ChatGPT OAuth session.
    */
-  backend?: 'openai' | 'humanizer'
+  backend?: 'openai' | 'humanizer' | 'codex'
   humanizerBaseUrl?: string
   /**
    * Injection seam for tests. Defaults to an OpenAI-backed provider; supplying
@@ -64,11 +66,16 @@ export class ThemisAdapter implements TitanAdapter {
             defaultModel: options.model ?? 'local-model',
             timeoutMs: options.timeoutMs,
           })
-        : new OpenAIProvider({
-            apiKey: options.apiKey,
-            defaultModel: options.model ?? 'gpt-4o',
-            timeoutMs: options.timeoutMs,
-          }))
+        : options.backend === 'codex'
+          ? new CodexProvider({
+              ...(options.model ? { model: options.model } : {}),
+              timeoutMs: options.timeoutMs,
+            })
+          : new OpenAIProvider({
+              apiKey: options.apiKey,
+              defaultModel: options.model ?? 'gpt-4o',
+              timeoutMs: options.timeoutMs,
+            }))
   }
 
   async execute(input: TitanInput): Promise<TitanOutput> {
@@ -82,11 +89,13 @@ export class ThemisAdapter implements TitanAdapter {
         temperature: 0.1,
         maxTokens: this.maxTokens,
         signal: input.signal,
+        metadata: { workdir: input.workdir ?? process.cwd() },
       })
 
       return {
         output: response.content,
         metadata: {
+          ...response.metadata,
           mode: TitanMode.THEMIS,
           model: response.model,
           usage: response.usage,

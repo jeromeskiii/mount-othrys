@@ -12,9 +12,22 @@ import {
 import { randomUUID } from 'node:crypto'
 import { resolve, dirname } from 'node:path'
 
+export type ThemisBackend = 'openai' | 'humanizer' | 'codex'
+
 export interface EngineConfig {
   rootDir: string
   provider: 'anthropic' | 'openai' | 'humanizer'
+  /**
+   * Backend for the native Themis advisor.
+   *
+   * This stays separate from `provider`: Codex OAuth is an agent CLI, not a
+   * drop-in chat completion provider for the Python Titan tool loop. Leaving it
+   * unset preserves the old behaviour where `provider=humanizer` also selects
+   * Themis's humanizer backend.
+   */
+  themisBackend?: ThemisBackend
+  /** Optional Codex model for the Codex Themis backend. */
+  themisModel?: string
   defaultModel: string
   apiKeys: Record<string, string>
   pythonVenvs: Record<string, string>
@@ -43,6 +56,12 @@ const DEFAULT_CONFIG: EngineConfig = {
  */
 export const CONFIG_DIR_NAME = '.othrys'
 export const CONFIG_FILE_NAME = 'config.json'
+
+/** Resolve Themis's effective backend, preserving the pre-Codex behaviour. */
+export function resolveThemisBackend(config: Pick<EngineConfig, 'themisBackend' | 'provider'>): ThemisBackend {
+  if (config.themisBackend) return config.themisBackend
+  return config.provider === 'humanizer' ? 'humanizer' : 'openai'
+}
 
 export function configPath(rootDir: string): string {
   return resolve(rootDir, CONFIG_DIR_NAME, CONFIG_FILE_NAME)
@@ -93,6 +112,12 @@ function coerce(raw: unknown): Partial<EngineConfig> {
 
   if (value.provider === 'anthropic' || value.provider === 'openai' || value.provider === 'humanizer') {
     out.provider = value.provider
+  }
+  if (value.themisBackend === 'openai' || value.themisBackend === 'humanizer' || value.themisBackend === 'codex') {
+    out.themisBackend = value.themisBackend
+  }
+  if (typeof value.themisModel === 'string' && value.themisModel.trim()) {
+    out.themisModel = value.themisModel.trim()
   }
   if (typeof value.defaultModel === 'string' && value.defaultModel.trim()) {
     out.defaultModel = value.defaultModel.trim()

@@ -9,7 +9,7 @@ import { WorkflowRunner, workflowSucceeded } from './workflow/runner.js'
 import { PythonTitanAdapter } from './adapters/python-adapter.js'
 import { ThemisAdapter } from './adapters/themis-adapter.js'
 import { TitanAdapter } from './adapters/types.js'
-import { loadConfig, readConfigFile, resolveVenvs, configPath, writeConfigFile } from './config.js'
+import { loadConfig, readConfigFile, resolveThemisBackend, resolveVenvs, configPath, writeConfigFile } from './config.js'
 import { FileRunJournal } from './storage/RunJournal.js'
 import { AuditTrail } from './storage/AuditTrail.js'
 import { AuditCheckpoint, checkpointsEnabled } from './storage/AuditCheckpoint.js'
@@ -416,6 +416,7 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
   const adapters = new Map<string, TitanAdapter>()
   const defaultApiKey = config.apiKeys['default'] ?? process.env.OPENAI_API_KEY ?? ''
   const persisted = readConfigFile(config.rootDir)
+  const themisBackend = resolveThemisBackend(config)
   const pythonSettings = {
     provider: config.provider,
     model: config.defaultModel,
@@ -430,10 +431,12 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
     if (titan.adapterType === 'native' && titan.mode === TitanMode.THEMIS) {
       adapters.set(titan.mode, new ThemisAdapter({
         apiKey: defaultApiKey,
-        model: titan.model,
+        ...(themisBackend === 'codex'
+          ? (persisted.themisModel ? { model: persisted.themisModel } : {})
+          : { model: titan.model }),
         timeoutMs: config.timeout * 1000,
         maxTokens: config.maxTokens,
-        backend: config.provider === 'humanizer' ? 'humanizer' : 'openai',
+        backend: themisBackend,
       }))
     } else if (titan.adapterType === 'python') {
       adapters.set(titan.mode, new PythonTitanAdapter(titan, config.rootDir, venvs, config.apiKeys, pythonSettings))
@@ -504,6 +507,7 @@ configCmd
     const config = loadConfig()
     const redacted = {
       ...config,
+      themisBackend: resolveThemisBackend(config),
       apiKeys: Object.fromEntries(Object.keys(config.apiKeys).map(k => [k, '***'])),
       pythonVenvs: config.pythonVenvs,
     }
@@ -512,6 +516,8 @@ configCmd
     } else {
       console.log(`config file: ${configPath(config.rootDir)}`)
       console.log(`provider: ${redacted.provider}`)
+      console.log(`themisBackend: ${redacted.themisBackend}`)
+      console.log(`themisModel: ${config.themisModel ?? '(backend default)'}`)
       console.log(`defaultModel: ${redacted.defaultModel}`)
       console.log(`thinkingBudget: ${redacted.thinkingBudget}`)
       console.log(`maxTokens: ${redacted.maxTokens}`)
@@ -523,6 +529,8 @@ configCmd
 
 const SETTABLE = {
   provider: 'string',
+  themisBackend: 'string',
+  themisModel: 'string',
   defaultModel: 'string',
   thinkingBudget: 'number',
   maxTokens: 'number',
@@ -542,6 +550,11 @@ configCmd
     }
     if (key === 'provider' && value !== 'anthropic' && value !== 'openai' && value !== 'humanizer') {
       console.error(`'provider' expects anthropic, openai, or humanizer, got '${value}'`)
+      process.exitCode = 1
+      return
+    }
+    if (key === 'themisBackend' && value !== 'openai' && value !== 'humanizer' && value !== 'codex') {
+      console.error(`'themisBackend' expects openai, humanizer, or codex, got '${value}'`)
       process.exitCode = 1
       return
     }

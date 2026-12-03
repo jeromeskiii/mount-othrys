@@ -77,6 +77,21 @@ export OPENAI_API_KEY=sk-...
 | `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` |
 | `humanizer` | a local `llama-server` at `http://127.0.0.1:8080/v1` | none |
 
+Themis has a separate native backend. Codex OAuth is available only for Themis and only when
+the Codex CLI is installed and logged in:
+
+```sh
+codex login
+./bin/mount-othrys config set themisBackend codex
+./bin/mount-othrys config set themisModel gpt-6-sol   # optional
+./bin/mount-othrys ask --titan themis "review this design"
+```
+
+The Codex backend runs `codex exec` read-only with `--ephemeral`, `--ignore-user-config`,
+`--ignore-rules`, and a minimal environment. It does not read `~/.codex/auth.json` and does
+not apply to Python tool-using Titans. Set `OTHRYS_CODEX_BIN` to use another Codex binary;
+`themisModel` adds an explicit `--model`.
+
 The `humanizer` provider needs no key, so a local model server works offline:
 
 ```sh
@@ -93,8 +108,9 @@ permissions and its directory with owner-only traversal, because it can hold API
 ./bin/mount-othrys config path      # where the settings live
 ```
 
-`config set` accepts `provider`, `defaultModel`, `thinkingBudget`, `maxTokens`, and
-`timeout`. The defaults are `openai`, `gpt-4o-mini`, `32000`, `16000`, and `600` seconds.
+`config set` accepts `provider`, `themisBackend`, `themisModel`, `defaultModel`,
+`thinkingBudget`, `maxTokens`, and `timeout`. The defaults are `openai` for the provider and
+Themis backend, no explicit Themis model, `gpt-4o-mini`, `32000`, `16000`, and `600` seconds.
 
 ---
 
@@ -377,6 +393,7 @@ variables change how a run behaves:
 | `OTHRYS_WORKER_NETWORK` | `allow` (default) or `deny`; any other value denies |
 | `OTHRYS_TRUST_WORKDIR_SKILLS` | `1`, `true`, or `yes` loads target `.agents`/`.claude` skills; default ignores them |
 | `OTHRYS_PYTHON` | interpreter that runs the sandbox (default `python3`) |
+| `OTHRYS_CODEX_BIN` | Codex executable for the Themis Codex backend (default `codex`) |
 | `OTHRYS_EVENT_STREAM` | internal worker-to-engine tool-event channel; set by the engine |
 | `OTHRYS_MAX_FILE_BYTES` | `RLIMIT_FSIZE` ceiling on a worker |
 | `OTHRYS_MAX_CPU_SEC` | `RLIMIT_CPU` ceiling on a worker |
