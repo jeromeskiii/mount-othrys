@@ -171,9 +171,8 @@ def build_stress_test_prompt(
     return "\n".join(parts)
 
 
-# Analysis remains read-only. Execution deliberately uses a separate contract:
-# reusing the risk-analysis system prompt made an executor refuse the edits it
-# was invoked to perform.
+# Analysis stays read-only. Execution uses a separate contract: reusing the
+# risk-analysis system prompt made an executor refuse its own edits.
 DEEP_ANALYSIS_SYSTEM = RISK_ANALYSIS_SYSTEM
 DEEP_EXECUTION_SYSTEM = """You are Iapetus: Deep Execution Titan in the Mount Othrys system.
 

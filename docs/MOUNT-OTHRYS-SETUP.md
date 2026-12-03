@@ -81,7 +81,7 @@ The `humanizer` provider needs no key, so a local model server works offline:
 
 ```sh
 ./bin/mount-othrys config set provider humanizer
-export OTHRYS_HUMANIZER_URL=http://127.0.0.1:8080/v1
+export OTHRYS_HUMANIZER_URL=http://127.0.0.1:8080
 export OTHRYS_HUMANIZER_MODEL=<model-name>
 ```
 
@@ -337,7 +337,7 @@ reports that as an intermediate state rather than a success:
 | `--workdir <dir>` | the target project directory (default: the current directory) |
 | `--verify` | run the target's build, test, and lint scripts after execution |
 | `--verify-command <cmd>` | run a custom verification command (repeatable) |
-| `--verify-host` | run those checks outside the sandbox; trusted workdirs only |
+| `--verify-host` | run discovered and custom target checks outside the sandbox; pass `--verify` or `--verify-command`; trusted workdirs only |
 | `--dry-run` | skip Titan execution and run only the requested verification |
 | `--retries <0-3>` | retry transient worker failures |
 | `--json` | emit the result as JSON |

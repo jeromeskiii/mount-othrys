@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -54,6 +55,25 @@ describe('verification failure classification', () => {
       code: 1,
       stderr: 'bazel not found in PATH (tried bazel, bazelisk)',
     })).toBe('blocked')
+    expect(classifyVerificationFailure(['make', 'check'], {
+      code: 2,
+      stderr: 'make: bazel: No such file or directory\nmake: *** [check] Error 1',
+    })).toBe('blocked')
+  })
+
+  it('blocks a missing Python test or lint module', () => {
+    expect(classifyVerificationFailure(['python3', '-m', 'pytest', '-q'], {
+      code: 1,
+      stderr: "/usr/bin/python3: No module named pytest",
+    })).toBe('blocked')
+    expect(classifyVerificationFailure(['python3', '-m', 'ruff', 'check', '.'], {
+      code: 1,
+      stderr: "ModuleNotFoundError: No module named 'ruff'",
+    })).toBe('blocked')
+    expect(classifyVerificationFailure(['ruff', 'check', '.'], {
+      code: 1,
+      stderr: "sandbox-exec: execvp() of '/tmp/target/ruff': No such file or directory",
+    })).toBe('blocked')
   })
 
   it('keeps a genuine target failure as failed', () => {
@@ -80,6 +100,59 @@ describe('default Python verification', () => {
       expect(result.checks).toEqual([
         expect.objectContaining({ name: 'python-compile', status: 'failed', passed: false }),
       ])
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
+
+  it('runs declared Python tests and fails when a test fails', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-python-pytest-fail-'))
+    try {
+      await writeFile(join(workdir, 'pyproject.toml'), [
+        '[project]',
+        'name = "pytest-target"',
+        'version = "0.0.0"',
+        '[tool.pytest.ini_options]',
+        'testpaths = ["tests"]',
+        '',
+      ].join('\n'))
+      await mkdir(join(workdir, 'tests'), { recursive: true })
+      await writeFile(join(workdir, 'tests', 'test_fail.py'), 'def test_fail():\n    assert 1 == 2\n')
+      // Keep this test independent of whether the host has pytest installed.
+      await writeFile(join(workdir, 'pytest.py'), 'raise SystemExit(7)\n')
+
+      const result = await runVerifications({ workdir, sandbox: false })
+
+      expect(result.passed).toBe(false)
+      expect(result.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'pytest', status: 'failed', passed: false }),
+      ]))
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
+
+  it('passes declared Python tests when they pass', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-python-pytest-pass-'))
+    try {
+      await writeFile(join(workdir, 'pyproject.toml'), [
+        '[project]',
+        'name = "pytest-target"',
+        'version = "0.0.0"',
+        '[tool.pytest.ini_options]',
+        'testpaths = ["tests"]',
+        '',
+      ].join('\n'))
+      await mkdir(join(workdir, 'tests'), { recursive: true })
+      await writeFile(join(workdir, 'tests', 'test_pass.py'), 'def test_pass():\n    assert 1 == 1\n')
+      await writeFile(join(workdir, 'pytest.py'), 'raise SystemExit(0)\n')
+
+      const result = await runVerifications({ workdir, sandbox: false })
+
+      expect(result.passed).toBe(true)
+      expect(result.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'pytest', status: 'passed', passed: true }),
+      ]))
     } finally {
       await rm(workdir, { recursive: true, force: true })
     }
@@ -142,6 +215,37 @@ describe('verification provenance', () => {
         sha256: createHash('sha256').update(modifiedLockfile).digest('hex'),
         sizeBytes: Buffer.byteLength(modifiedLockfile),
       })
+    } finally {
+      await rm(workdir, { recursive: true, force: true })
+    }
+  })
+
+  it('does not execute a repository-controlled fsmonitor hook', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-provenance-fsmonitor-'))
+    try {
+      execFileSync('git', ['init', '-q', workdir])
+      execFileSync('git', ['-C', workdir, 'config', 'user.email', 'test@example.invalid'])
+      execFileSync('git', ['-C', workdir, 'config', 'user.name', 'Verifier Test'])
+      await writeFile(join(workdir, 'tracked.txt'), 'record\n')
+      execFileSync('git', ['-C', workdir, 'add', 'tracked.txt'])
+      execFileSync('git', ['-C', workdir, 'commit', '-q', '-m', 'fixture'])
+
+      const marker = join(workdir, 'FSMONITOR_RAN')
+      const hook = join(workdir, 'fsmon.sh')
+      await writeFile(hook, `#!/bin/sh\ntouch "${marker}"\nexit 0\n`)
+      await chmod(hook, 0o755)
+      execFileSync('git', ['-C', workdir, 'config', 'core.fsmonitor', hook])
+
+      const result = await runVerifications({
+        workdir,
+        sandbox: false,
+        commands: [{ name: 'noop', command: 'python3 --version' }],
+      })
+
+      expect(existsSync(marker)).toBe(false)
+      expect(result.provenance?.gitRevision.status).toBe('available')
+      expect(result.provenance?.workingTree).toEqual({ status: 'dirty' })
+      expect(result.passed).toBe(true)
     } finally {
       await rm(workdir, { recursive: true, force: true })
     }

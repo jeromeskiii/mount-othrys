@@ -20,6 +20,20 @@ import { parseGuardedCommand } from './tool-guard.js'
 
 const execFileAsync = promisify(execFile)
 const DEFAULT_TIMEOUT_MS = 120_000
+
+/**
+ * Repository-controlled values that must never run during provenance capture.
+ *
+ * `git status` honors `core.fsmonitor`, which is a repository-controlled hook.
+ * The verifier runs before target commands and must not become a host-code
+ * execution path, so every Git probe disables repository hooks and ignores host
+ * Git configuration.
+ */
+const GIT_PROBE_CONFIG = [
+  '-c', 'core.fsmonitor=false',
+  '-c', 'core.untrackedCache=false',
+  '-c', 'core.hooksPath=/dev/null',
+] as const
 const LOCKFILE_NAMES = [
   'bun.lock', 'bun.lockb', 'Cargo.lock', 'composer.lock', 'Gemfile.lock', 'go.sum',
   'mix.lock', 'npm-shrinkwrap.json', 'package-lock.json', 'Pipfile.lock', 'pnpm-lock.yaml',
@@ -98,6 +112,9 @@ export function classifyVerificationFailure(
   const detail = [error.stderr ?? '', error.stdout ?? ''].join('\n')
   if (/\bcommand not found\b/i.test(detail)
     || /\bnot found in PATH\b/i.test(detail)
+    || /\bNo module named ['"]?(?:pytest|ruff)\b/i.test(detail)
+    || /\b(?:sandbox-exec|bwrap): execvp\(\)/i.test(detail)
+    || /\bmake: (?:bazel|bazelisk): No such file or directory\b/i.test(detail)
     || /\b(?:bazel|bazelisk) not found\b/i.test(detail)
     || /\btried bazel, bazelisk\b/i.test(detail)) {
     return 'blocked'
@@ -208,12 +225,34 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
   }
 }
 
+/**
+ * Run a Git provenance probe without executing repository hooks.
+ *
+ * A verifier meant to contain target code cannot trust the target's
+ * `.git/config`. Passing the flags here keeps every Git probe safe even without
+ * the platform sandbox, and `GIT_CONFIG_NOSYSTEM` stops a host-level
+ * configuration from adding a hook back.
+ */
+async function runGitProbe(
+  workdir: string,
+  args: string[],
+  maxBuffer: number,
+): Promise<{ stdout: string; stderr: string }> {
+  return execFileAsync('git', [...GIT_PROBE_CONFIG, '-C', workdir, ...args], {
+    env: {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+      GIT_OPTIONAL_LOCKS: '0',
+    },
+    timeout: 5_000,
+    maxBuffer,
+  })
+}
+
 async function captureGitRevision(workdir: string): Promise<VerificationGitRevision> {
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workdir, 'rev-parse', '--verify', 'HEAD'], {
-      timeout: 5_000,
-      maxBuffer: 1024,
-    })
+    const { stdout } = await runGitProbe(workdir, ['rev-parse', '--verify', 'HEAD'], 1024)
     return { status: 'available', commit: stdout.trim() }
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error)
@@ -223,13 +262,11 @@ async function captureGitRevision(workdir: string): Promise<VerificationGitRevis
 
 async function captureWorkingTree(workdir: string): Promise<VerificationWorkingTree> {
   try {
-    const { stdout } = await execFileAsync('git', [
-      '-C', workdir, 'status', '--porcelain=v1', '--untracked-files=normal',
-    ], {
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
-      timeout: 5_000,
-      maxBuffer: 1024 * 1024,
-    })
+    const { stdout } = await runGitProbe(
+      workdir,
+      ['status', '--porcelain=v1', '--untracked-files=normal'],
+      1024 * 1024,
+    )
     return { status: stdout.trim() ? 'dirty' : 'clean' }
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error)
@@ -530,10 +567,28 @@ async function defaultCommands(workdir: string): Promise<VerificationCommand[]> 
     }
   }
 
-  if (await fileExists(join(workdir, 'pyproject.toml'))) {
+  const pyprojectPath = join(workdir, 'pyproject.toml')
+  if (await fileExists(pyprojectPath)) {
     const files = await pythonFiles(workdir)
     if (files.length) {
       commands.push({ name: 'python-compile', argv: ['python3', '-m', 'py_compile', ...files] })
+    }
+
+    // Compilation alone cannot demonstrate that a Python target still works.
+    // Declared tests run, declared Ruff config lints the target, and the
+    // verifier reports missing tooling as blocked rather than as a failure.
+    const pyproject = await readFile(pyprojectPath, 'utf8').catch(() => '')
+    const hasTests = await directoryExists(join(workdir, 'tests'))
+      || /\[tool\.pytest(?:\.ini_options)?\]/.test(pyproject)
+    if (hasTests) {
+      commands.push({ name: 'pytest', argv: ['python3', '-m', 'pytest', '-q'] })
+    }
+
+    const hasRuffConfig = /\[tool\.ruff(?:\.lint)?\]/.test(pyproject)
+      || await fileExists(join(workdir, 'ruff.toml'))
+      || await fileExists(join(workdir, '.ruff.toml'))
+    if (hasRuffConfig) {
+      commands.push({ name: 'ruff', argv: ['ruff', 'check', '.'] })
     }
   }
 
@@ -576,6 +631,14 @@ async function fileExists(path: string): Promise<boolean> {
   try {
     await access(path)
     return true
+  } catch {
+    return false
+  }
+}
+
+async function directoryExists(path: string): Promise<boolean> {
+  try {
+    return (await lstat(path)).isDirectory()
   } catch {
     return false
   }

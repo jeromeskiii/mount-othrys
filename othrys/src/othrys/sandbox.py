@@ -138,11 +138,11 @@ def run_isolated(
         max_file_size_bytes=max_file_size_bytes,
     )
 
-    # A Titan worker is launched by sandbox_runner. Its verification and tool
-    # calls are already constrained by that outer sandbox, so wrapping them in
+    # sandbox_runner launches a Titan worker. The outer sandbox already
+    # constrains its verification and tool calls, so wrapping them in
     # Seatbelt/bwrap again can deny the nested launcher itself. Keep the same
     # environment, limits, timeout, and streaming behavior, but re-exec the
-    # requested command directly inside the existing sandbox.
+    # requested command inside the existing sandbox.
     if child_env.get(SANDBOX_ACTIVE_ENV_VAR) == "1":
         return _run_direct(
             argv,
@@ -153,8 +153,8 @@ def run_isolated(
             on_stderr_line=on_stderr_line,
         )
 
-    # The marker is intentionally part of the child's scrubbed environment so
-    # nested run_isolated calls take the direct path above.
+    # The marker belongs in the child's scrubbed environment so nested
+    # run_isolated calls take the direct path above.
     child_env[SANDBOX_ACTIVE_ENV_VAR] = "1"
     if sys.platform == "linux":
         return _run_bwrap_isolated(

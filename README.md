@@ -35,13 +35,12 @@ Mount Othrys symbolizes:
 
 ### Atlas: Master Orchestrator
 
-**Domain:** Holding the entire workflow upon his shoulders until completion.
-You are Atlas of Mount Othrys: the Master Orchestrator.
-You coordinate every agent, task, and verification gate until the plan succeeds.
-- Delegates via `delegate_task()`
-- Maintains state in `.sisyphus/`
-- Enforces completion of all objectives
-- Verifies with lsp_diagnostics, builds, and tests
+**Domain:** Plans, verification, and design state.
+Atlas holds the plan together.
+- Creates design boulders and maintains state in `.sisyphus/`
+- Coordinates plan verification
+- Runs read-only task subagents; it does not edit target files
+- See the remaining-risk notes for the current design-only execution limit
 
 ### Coeus: Strategic Planning Consultant
 
@@ -85,7 +84,7 @@ You classify, route, and verify incoming work.
 HERACLES MODE ACTIVATED ON MOUNT OTHRYS!
 Conquer difficult tasks with maximum effort.
 - Triggered by `ultrawork`, `ulw`, or `heracles`
-- Maximum effort, parallel agents, zero compromise
+- Runs through the Talos execution path with a high-intensity prompt
 - "No evidence = not done"
 
 ### Kronos: Supreme Meta-Orchestrator
@@ -147,11 +146,11 @@ golden corpus re-runs against the Python matcher in `othrys/tests/test_routing.p
 |-------------|----------------------------------|--------------------------|
 | **Atlas**   | read, list_dir                   | bash, write, edit        |
 | **Coeus**   | planning state management         | code modification        |
-| **Themis**  | read, question                   | write, edit              |
+| **Themis**  | prompt consultation              | write, edit, tool use    |
 | **Iapetus** | Full access                      | None                     |
 | **Talos**   | Full access                      | None                     |
-| **Heracles**| Full + parallel agents           | None                     |
-| **Kronos**  | Full access                      | None                     |
+| **Heracles**| Full access via Talos            | None                     |
+| **Kronos**  | Full tool access; `.sisyphus/` writes | Writes outside `.sisyphus/` |
 
 ## File Structure
 ```
@@ -200,8 +199,10 @@ and reach the network for provider requests.
 Set `OTHRYS_WORKER_NETWORK=deny` to run a worker without network access; the sandbox then denies
 the network, and a provider call fails instead of leaking traffic. Use a trusted Othrys installation
 and workdir. `--dry-run` skips Titan/provider execution and
-therefore does not validate live model reasoning. `--verify-host` runs only the caller-supplied
-target checks outside the sandbox, inheriting the host environment; use it only for trusted workdirs.
+therefore does not validate live model reasoning. `--verify-host` runs discovered and
+caller-supplied target checks outside the sandbox, inheriting the host environment; use it only
+for trusted workdirs. Pass `--verify` or at least one `--verify-command`; the flag alone does not
+schedule verification.
 Real provider-backed agent runs require `OPENAI_API_KEY` or
 `ANTHROPIC_API_KEY`, or a local `llama-server` instance
 when using the `humanizer` provider. The `humanizer` provider talks to that server's
@@ -301,10 +302,12 @@ workspaces, cross-IDE domain skill discovery across .agents and .claude formats,
 security posture verification via Jarvis-05, stale Python virtualenv launcher recovery,
 and adversarial boundary trials (Seatbelt escape, tool guard rejection, audit tampering,
 and resource ceilings).
-Atlas verification is fail-closed: missing or failing verification evidence halts
+Target verification is fail-closed: missing or failing verification evidence halts
 execution. The verifier creates scratch space outside the target workdir and
 grants that directory as an explicit sandbox write root, so target-project Git
-scans do not mistake verifier temporary files for project files.
+scans do not mistake verifier temporary files for project files. Git provenance
+probes disable repository hooks, so a target cannot turn `core.fsmonitor` into
+host code execution before the sandbox starts.
 
 `make check` and `./check-all.sh` run the same checks, and both now include the
 two cross-language parity gates that CI runs. A boundary trial that cannot run on
@@ -323,8 +326,9 @@ Mount Othrys never installs target tooling or swaps in weaker commands. Configur
 missing dependencies and rerun the canonical target check.
 The workflow accepts legacy checks without a status and normalizes them to `passed` or
 `failed` at its boundary. Audit persistence failures emit an `audit:error`
-diagnostic without replacing the workflow result, and default Python compilation
-covers every eligible `.py` file rather than a fixed sample.
+diagnostic without replacing the workflow result. Default Python compilation
+covers every eligible `.py` file rather than a fixed sample, and declared pytest
+and Ruff checks run when the target configures them.
 
 Remaining risks are:
 
@@ -333,13 +337,14 @@ Remaining risks are:
   Mount Othrys reports the block and remediation hint but does not install the
   dependency or downgrade to a weaker target command. Configure the target
    environment before rerunning the canonical check.
-- The Jarvis-05 security-posture gate asserts findings only when Jarvis-05 is
-  installed and importable. Otherwise it reports `NOT RUN` and exits without
-  claiming a posture pass; configure `JARVIS_HOME` to obtain that evidence.
-- A nested Titan command re-executes directly only after the outer
-  `sandbox_runner` marks it as already isolated. This avoids nested
-  Seatbelt/bubblewrap launch failures, but does not make the outer sandbox an
-  OS-level defense against a compromised worker.
+- The Jarvis-05 security-posture gate produces findings only on a machine with
+  an installed, importable Jarvis-05. Without it, the gate reports `NOT RUN` and
+  exits without claiming a posture pass; configure `JARVIS_HOME` to obtain that
+  evidence.
+- A nested Titan command re-executes only after the outer `sandbox_runner`
+  marks it as already isolated. This avoids nested Seatbelt/bubblewrap launch
+  failures, but does not make the outer sandbox an OS-level defense against a
+  compromised worker.
 - Worker processes need network access for provider requests, and the sandbox does not
   restrict that access to the provider endpoint. A compromised worker could make other
   network requests. `OTHRYS_WORKER_NETWORK=deny` removes egress, and a provider call
@@ -374,9 +379,26 @@ Remaining risks are:
   every nested dependency. Version probes run outside the OS sandbox, because each sandboxed
   command adds seconds to a verification. Treat the records as local evidence rather than
   reproducible proof.
-- The local hash-chained audit trail detects ordinary edits and truncation. A checkpoint copy
-  outside the target workdir also detects a wholesale rewrite of the trail with a recomputed chain,
-  but the checkpoint lives in the same user's account, so it is not independent of that account.
+- The local hash-chained audit trail detects ordinary edits but cannot detect a truncated tail on
+  its own. A checkpoint copy outside the target workdir detects truncation and a wholesale rewrite
+  of the trail with a recomputed chain, but the checkpoint lives in the same user's account, so it
+  is not independent of that account. Keep checkpoints enabled and protected; without one, a
+  truncated prefix still verifies.
+- The engine's default Atlas path runs `atlas design`, which creates a design boulder and does not
+  execute it. The engine reports that design step as completed. Treat the boulder path as
+  intermediate work, not implementation evidence, until the Atlas execution contract changes.
+  Atlas task subagents read files and list directories; they do not provide the `delegate_task`
+  capability described above.
+- Kronos dispatches nested Titans inside its `.sisyphus/` write scope. The verifier refuses
+  delegated writes outside that directory, and a refused tool call can still end in a completed
+  run. Use Talos or Iapetus for implementation until nested scope handling changes.
+- The engine treats target-provided skills as trusted input: it appends their instructions to the
+  worker system prompt. Use only trusted workdirs, or keep workdir skills out of the target.
+- The native Themis adapter speaks the OpenAI-compatible API only. With `provider=anthropic` it
+  fails asking for an OpenAI key; set `provider=openai` or `humanizer` for Themis.
+- Python target verification runs pytest and Ruff when the target's pyproject configures them. A
+  target Python environment without those tools reports `blocked`; the verifier does not install
+  them.
 - The Stop-Slop gate reads extracted engine and package prose rather than every
   source file. Package READMEs and `.toml` metadata remain outside the gate. The
   repository pins its rulebook under `vendor/stop-slop`, so upstream refreshes
@@ -384,10 +406,10 @@ Remaining risks are:
 - macOS may create AppleDouble `._*` resource-fork sidecars on mounted volumes.
   Test and prose discovery excludes these metadata files; the checks do not
   remove them from the filesystem, so review and clean them when needed.
-- TypeScript packages (`engine`, `themis`, `heracles`) and Python packages (`othrys`,
-  `atlas`, `coeus`, `iapetus`, `talos`, `kronos`) maintain separate per-package lockfiles
-  and virtual environments rather than a single monorepo workspace lockfile, so `setup.sh`
-  remains the canonical bootstrap entrypoint after cloning or moving the checkout.
+- TypeScript packages (`engine`, `themis`, `heracles`) keep `package-lock.json` files. Python
+  packages use `pyproject.toml` version ranges and per-checkout virtual environments; Python
+  dependencies are not locked. `setup.sh` remains the canonical bootstrap entrypoint after cloning
+  or moving the checkout.
 SIGINT and SIGTERM trigger worker cancellation. Retries remain bounded and opt-in, targeting
 transient timeouts and output failures. Declared writable roots constrain Python worker write
 tools, while native provider requests honor the persisted engine token budget. Worker subprocesses
@@ -420,6 +442,19 @@ routing table, and follow-on findings with per-finding impact, root cause, and v
 remediation of the Titan dispatch and provider paths. Supporting detail lives in
 [`docs/REMEDIATION.md`](docs/REMEDIATION.md), [`docs/CI-GUARDRAIL.md`](docs/CI-GUARDRAIL.md),
 and the [`docs/validation/`](docs/validation/) evidence archive.
+
+### 2026-12-03 verifier hardening
+
+Full Mount Othrys gate: **PASS** (13/13 steps, exit 0).
+
+- TypeScript tests: **PASS** (195 engine, 15 Themis, 10 Heracles).
+- Python tests: **PASS** (195).
+- Verifier provenance: **PASS**. Git probes disable repository hooks; a malicious `core.fsmonitor` fixture leaves no marker.
+- Python target verification: **PASS**. Declared pytest checks run, and Ruff discovery uses the executable. Failing fixtures exit non-zero; passing fixtures exit zero.
+- Stop-Slop and boundary trials: **PASS** (0 violations; 5 probes, 18 checks).
+- Security posture: **NOT RUN** (Jarvis-05 absent).
+
+The Atlas design-only path and the Kronos nested-write limit remain open risks; see Remaining risks above. The counts in the 2026-11-17 section record that earlier run.
 
 ### 2026-11-17 validation
 
