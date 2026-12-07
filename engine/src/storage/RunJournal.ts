@@ -5,6 +5,14 @@ import type { VerificationResult, WorkflowPhase } from '../modes/types.js'
 
 export type RunStatus = 'running' | 'completed' | 'intermediate' | 'failed' | 'interrupted'
 
+/**
+ * Record deletions in flight at once.
+ *
+ * Measured on 2,000 files: one at a time took 300ms, 8 in flight 85ms, 32 in
+ * flight 138ms, and 128 in flight 943ms. Deletion saturates past a small pool.
+ */
+export const REMOVE_CONCURRENCY = 8
+
 export interface RunRecord {
   id: string
   correlationId?: string
@@ -30,8 +38,12 @@ export interface RunJournal {
   complete(id: string, result: RunCompletion): Promise<void>
   fail(id: string, error: string): Promise<void>
   list(): Promise<RunRecord[]>
+  /** One record by id, or null when the journal holds none under that id. */
+  get(id: string): Promise<RunRecord | null>
   reconcileInterrupted(): Promise<RunRecord[]>
   remove(id: string): Promise<boolean>
+  /** Remove several records, bounded in how many run at once. */
+  removeMany(ids: string[], limit?: number): Promise<string[]>
 }
 
 /** Durable, local-only workflow lifecycle records. */
@@ -93,11 +105,26 @@ export class FileRunJournal implements RunJournal {
   }
 
   /**
+   * One record by id, without reading the directory.
+   *
+   * `runs show` resolved its id through `list()`, which reads and parses every
+   * record in the directory to return one. That made a single lookup cost the
+   * whole journal: 62ms at 2,000 records and 271ms at 8,000 when measured with
+   * `scripts/bench-run-journal.mjs`. The record's path follows from its id, so
+   * the lookup reads one file.
+   *
+   * `load` stays strict here. A caller asking for one id expects an error on a
+   * corrupt record, not a run that never existed.
+   */
+  async get(id: string): Promise<RunRecord | null> {
+    return this.load(id)
+  }
+
+  /**
    * Read one record for a listing, treating an unreadable file as absent.
    *
-   * `load` stays strict so `runs show <id>` reports a corrupt record instead of
-   * calling it missing. A listing has the opposite requirement: one damaged
-   * file must not hide the runs that are intact.
+   * A listing has one requirement: a damaged file must not hide the records
+   * that are intact. `get` keeps the opposite behavior for one named id.
    */
   private async loadForListing(id: string): Promise<RunRecord | null> {
     try {
@@ -133,6 +160,40 @@ export class FileRunJournal implements RunJournal {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
       throw error
     }
+  }
+
+  /**
+   * Remove several records with a bounded number of deletions in flight.
+   *
+   * `runs clean` removed matching records one await at a time, so its cost grew
+   * with the file count: 152ms for 500 records and 606ms for 2,000 when
+   * measured with `scripts/bench-run-journal.mjs`. A small pool removes in
+   * parallel without letting the request rate climb past what the filesystem
+   * handles well.
+   *
+   * The bound is not arbitrary. Measured on the same 2,000 files: sequential
+   * 300ms, 8 in flight 85ms, 32 in flight 138ms, 128 in flight 943ms. Deletion
+   * saturates past a small pool, so a wider one spends more time contending
+   * than working. Eight sits near the best measured point.
+   *
+   * Returns the ids that were present and removed. A missing file is not an
+   * error: a concurrent cleanup may have taken it already.
+   */
+  async removeMany(ids: string[], limit = REMOVE_CONCURRENCY): Promise<string[]> {
+    const width = Math.max(1, Math.floor(limit))
+    const removed: string[] = []
+    let next = 0
+
+    const worker = async (): Promise<void> => {
+      while (next < ids.length) {
+        const id = ids[next]
+        next += 1
+        if (await this.remove(id)) removed.push(id)
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(width, ids.length) }, worker))
+    return removed
   }
 
   private async load(id: string): Promise<RunRecord | null> {

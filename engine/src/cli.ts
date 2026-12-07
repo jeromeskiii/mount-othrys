@@ -230,7 +230,7 @@ runsCmd
   .option('--json', 'output as JSON')
   .action(async (id: string, opts: { workdir?: string; json?: boolean }) => {
     const journal = new FileRunJournal(resolveWorkdir(opts.workdir))
-    const record = (await journal.list()).find(candidate => candidate.id === id)
+    const record = await journal.get(id)
     if (!record) {
       console.error(`Run not found: ${id}`)
       process.exitCode = 1
@@ -298,10 +298,10 @@ runsCmd
       return
     }
     const journal = new FileRunJournal(resolveWorkdir(opts.workdir))
-    const removed = []
-    for (const record of await journal.list()) {
-      if (record.status === opts.status && await journal.remove(record.id)) removed.push(record.id)
-    }
+    const matching = (await journal.list())
+      .filter(record => record.status === opts.status)
+      .map(record => record.id)
+    const removed = await journal.removeMany(matching)
     if (opts.json) console.log(JSON.stringify({ removed }, null, 2))
     else console.log(`Removed ${removed.length} ${opts.status} run(s)`)
   })

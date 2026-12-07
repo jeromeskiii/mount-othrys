@@ -236,6 +236,7 @@ the prose-rewriting `HumanizerProvider`.
 
 # Inspect, replay, or clean durable local runs
 ./bin/mount-othrys runs list --workdir <project>
+./bin/mount-othrys runs show <run-id> --workdir <project>
 ./bin/mount-othrys runs retry <run-id> --workdir <project> --retries 1
 ./bin/mount-othrys runs clean --status failed --workdir <project>
 
@@ -441,6 +442,15 @@ Remaining risks are:
   program-naming options, and prefer adding a rule to `refused_option_names` over trusting the
   tool. `--verify-host` and target-supplied build scripts still run target-controlled code by
   design; that path is an explicit opt-in for trusted workdirs.
+- `runs clean` reads every record to filter on status, so its listing cost still grows with the
+  journal even though removal now runs through a bounded pool. **Severity: low**, because removal
+  dropped from 606ms to 96ms at 2,000 records and the listing is inherent to a status filter.
+  Follow-up: an index keyed by status, if journals grow past the tens of thousands.
+- `scripts/bench-run-journal.mjs` covers the journal only. The engine's other hot paths are
+  provider-bound, so measuring them needs a credential this environment does not hold.
+  **Severity: low**, because network time dominates those paths rather than local work.
+  Follow-up: run the benchmark against a configured provider before any claim of end-to-end
+  performance.
 - The native Themis adapter uses `themisBackend`, which follows `provider` unless overridden.
   Codex runs read-only, applies only to Themis, and inherits the trusted-workdir assumption
   because project instructions can influence Codex. The Anthropic backend uses

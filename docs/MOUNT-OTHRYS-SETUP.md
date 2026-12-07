@@ -281,6 +281,54 @@ run in addition to the target's discovered build, test, and lint checks:
 
 A run that fails exits non-zero and names the failing check on stderr.
 
+### 5.2.1 Watch a run while it works
+
+The engine emits lifecycle events while a run executes, and the CLI renders
+them to **stderr**. Stdout carries only the result, so a pipeline that parses
+it sees the same document it saw before progress existed.
+
+```
+  → talos (Trigger match: /fix the/ → talos)
+  · executing
+    ⚙ bash: pytest tests -q
+    ✗ bash failed
+    ✗ verification failed (1 of 2)
+      - test: 3 failed, 12 passed
+```
+
+A failed tool prints a line. A failed verification names each check that did
+not pass. The renderer never changes control flow: a run whose stderr is
+closed, as in `2>/dev/null`, still completes and still exits with its own
+status.
+
+`--json` turns the renderer off, so stderr stays empty and stdout stays one
+parseable document.
+
+### 5.2.2 Read the run journal
+
+`runs list` and `runs show` read the records under `<workdir>/.sisyphus/runs`.
+A file in that directory that is not a run record does not stop the listing:
+macOS writes an AppleDouble `._name` sibling on volumes without native
+extended attributes, and one damaged record is skipped rather than hiding the
+records beside it. `runs show <id>` stays strict, so a corrupt record reports
+as an error instead of appearing to be a run that never happened.
+
+```sh
+./bin/mount-othrys runs list --workdir /path/to/project
+./bin/mount-othrys runs show <run-id> --workdir /path/to/project
+```
+
+`runs show` reads one record by id and does not scan the directory, so its
+cost does not grow with the number of runs kept. `runs clean` still reads every
+record, because it filters on status, but it removes the matches with a bounded
+pool rather than one file at a time. `scripts/bench-run-journal.mjs` measures
+both paths against a seeded journal:
+
+```sh
+node scripts/bench-run-journal.mjs --records 2000 --repeats 20
+node scripts/bench-run-journal.mjs --records 2000 --repeats 20 --json
+```
+
 ### 5.3 Keep the artefacts
 
 Every run leaves two kinds of evidence in the target workdir:
