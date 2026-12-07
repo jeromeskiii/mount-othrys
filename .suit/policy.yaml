@@ -5,9 +5,7 @@
 # engine actually uses and fails when they disagree, so a rule here that the
 # code does not honour is a broken gate, not a stale document.
 #
-# The declared vocabulary matches the Jarvis-05 convention: a policy file
-# lives at `.suit/policy.yaml` and may only narrow what the code already
-# enforces.
+# This policy may only narrow what the code already enforces.
 version: othrys-policy-v1
 
 # The executables a worker command may name. Anything else is refused.

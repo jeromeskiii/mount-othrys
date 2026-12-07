@@ -319,13 +319,13 @@ make check
 
 The current gate covers TypeScript builds, strict Python type checks (the shared
 `othrys` library included), all package tests, 26 cross-language command-policy
-cases, 23 canonical routing examples, Stop-Slop prompt compliance (10 core prompt
+cases, 25 canonical routing examples, Stop-Slop prompt compliance (10 core prompt
 and doc files plus the prose the engine and the Python packages carry), Humanizer
 provider verification,
 declared policy parity against the
 enforced boundary, polyglot target verification across Node, Python, Cargo, and Make
 workspaces, cross-IDE domain skill discovery across .agents and .claude formats,
-security posture verification via Jarvis-05, stale Python virtualenv launcher recovery,
+stale Python virtualenv launcher recovery,
 and adversarial boundary trials (Seatbelt escape, tool guard rejection, audit tampering,
 and resource ceilings).
 Target verification is fail-closed: missing or failing verification evidence halts
@@ -363,10 +363,6 @@ Remaining risks are:
   Mount Othrys reports the block and remediation hint but does not install the
   dependency or downgrade to a weaker target command. Configure the target
    environment before rerunning the canonical check.
-- The Jarvis-05 security-posture gate produces findings only on a machine with
-  an installed, importable Jarvis-05. Without it, the gate reports `NOT RUN` and
-  exits without claiming a posture pass; configure `JARVIS_HOME` to obtain that
-  evidence.
 - A nested Titan command re-executes only after the outer `sandbox_runner`
   marks it as already isolated. This avoids nested Seatbelt/bubblewrap launch
   failures, but does not make the outer sandbox an OS-level defense against a
@@ -422,6 +418,18 @@ Remaining risks are:
 - Target-provided skills stay opt-in: the engine ignores workdir `.agents`/`.claude` skills unless
   `OTHRYS_TRUST_WORKDIR_SKILLS=1`. Enable that only for trusted targets; the installation's own
   `.agents/skills/` remains the fallback.
+- The security-posture gate no longer runs in `make check`, `check-all.sh`, or CI. It produced
+  findings only on a machine with an installed, importable Jarvis-05; everywhere else it printed
+  `NOT RUN` and exited zero, so it asserted nothing for most contributors. **Severity: medium**,
+  because the local gate no longer runs a secret scan. Jarvis-05 has no published distribution
+  and CI cannot install it, so the fix needs a different scanner. Follow-up: wire a distributable
+  scanner (for example `gitleaks` or `trufflehog`) into CI, or restore the gate as an optional
+  target that fails when Jarvis-05 is absent.
+- Routing intent is still regex-based, so a trigger can match a phrase that carries no such intent.
+  The `deep ` pattern was one instance, and the golden corpus now covers it. **Severity: low**,
+  because the router falls through to the default Titan, which reports its classification and
+  accepts a `--titan` override. Follow-up: add a golden example for every trigger that can appear
+  in ordinary prose.
 - The native Themis adapter uses `themisBackend`, which follows `provider` unless overridden.
   Codex runs read-only, applies only to Themis, and inherits the trusted-workdir assumption
   because project instructions can influence Codex. The Anthropic backend uses

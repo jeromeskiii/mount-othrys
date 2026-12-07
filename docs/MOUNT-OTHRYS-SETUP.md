@@ -607,10 +607,10 @@ make check
 ./check-all.sh
 ```
 
-Thirteen steps: TypeScript builds, the Python virtualenv relocation regression, TypeScript
+Twelve steps: TypeScript builds, the Python virtualenv relocation regression, TypeScript
 and Python type checks, TypeScript and Python tests, cross-language command-policy parity,
 cross-language routing parity, the declared-policy-against-the-enforced-boundary check, the
-security posture gate, the Stop-Slop prompt and prose gate, and the boundary trials. A
+Stop-Slop prompt and prose gate, and the boundary trials. A
 boundary trial that cannot run on the current machine fails the gate rather than reporting a
 pass it did not earn.
 

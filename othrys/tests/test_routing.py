@@ -65,3 +65,18 @@ def test_falls_through_when_no_rule_matches() -> None:
 def test_routing_is_deterministic_across_calls() -> None:
     results = {canonical_titan("Implement this complex work")[0] for _ in range(10)}
     assert results == {"iapetus"}
+
+
+def test_bare_deep_substring_does_not_capture_unrelated_commands() -> None:
+    """Regression: Iapetus carried a bare ``/deep /`` pattern at weight 60.
+
+    That substring matched any sentence containing "deep", so a generic Talos
+    command such as "deep fix the flaky test" lost to Iapetus even though it
+    names no analysis intent. The pattern now requires a recognised deep-work
+    noun, so the generic command falls back to Talos.
+    """
+    matched = match_rule("deep fix the flaky test")
+    assert matched is not None
+    assert matched.titan == "talos"
+
+    assert canonical_titan("deep dive into the payment flow")[0] == "iapetus"
