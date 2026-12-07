@@ -268,7 +268,7 @@ export class WorkflowRunner {
     if (!this.journal || !runId) return
     await this.journal.complete(runId, {
       status: result.status,
-      output: result.output.slice(0, 8_000),
+      output: boundForJournal(result.output),
       metadata: result.metadata,
       verification: result.verification,
       ...(result.status === 'failed'
@@ -316,10 +316,63 @@ export function workflowSucceeded(result: WorkflowResult): boolean {
     && result.verification.checks.every(check => check.passed || check.status === 'skipped')
 }
 
+/**
+ * Failure details a retry can clear.
+ *
+ * The provider SDKs name their transient failures in the exception class and
+ * the status code, not in prose. A rate limit arrives as
+ * `openai.RateLimitError: 429 Too Many Requests`, a dropped connection as
+ * `APIConnectionError`, and an overloaded backend as `503` or `overloaded`.
+ * Matching only the words "timed out", "temporarily", and "unavailable" left
+ * `--retries` inert for those, which are the failures it exists for.
+ *
+ * Each entry names a condition a retry can change. A missing binary, a
+ * rejected credential, and a bad model id stay out: they fail the same way on
+ * every attempt.
+ */
+const TRANSIENT_FAILURE = new RegExp(
+  [
+    'timed out',
+    'temporarily',
+    'unavailable',
+    'rate.?limit',
+    'too many requests',
+    'overloaded',
+    'connection (?:error|reset|refused|aborted)',
+    '\\b429\\b',
+    '\\b50[234]\\b',
+    'ECONNRESET',
+    'ECONNREFUSED',
+    'ETIMEDOUT',
+    'EAI_AGAIN',
+  ].join('|'),
+  'i',
+)
+
+/**
+ * Cap on the run output written to the journal.
+ *
+ * The worker already bounds a single tool result at 16,000 characters
+ * (`MAX_OUTPUT_CHARS` in `othrys/tools.py`), and a run's output runs well past
+ * one tool result. The journal used to keep 8,000, which cut evidence the run
+ * had already produced and left no trace of the cut. A bound stays, because a
+ * journal file must not grow without limit, and the bound states the loss.
+ */
+const JOURNAL_OUTPUT_LIMIT = 16_000
+
+export function boundForJournal(output: string): string {
+  if (output.length <= JOURNAL_OUTPUT_LIMIT) return output
+  const kept = output.slice(0, JOURNAL_OUTPUT_LIMIT)
+  const omitted = output.length - JOURNAL_OUTPUT_LIMIT
+  return `${kept}\n\n[... journal truncated ${omitted} of ${output.length} chars; ` +
+    'the run streamed the full output before this point ...]'
+}
+
 function isRetryable(result: Awaited<ReturnType<TitanAdapter['execute']>>): boolean {
-  if (result.metadata.cancelled || result.metadata.timedOut) return Boolean(result.metadata.timedOut)
+  if (result.metadata.cancelled) return false
+  if (result.metadata.timedOut) return true
   return result.checks.some(check => check.name === 'output')
-    || result.checks.some(check => check.name === 'spawn' && /timed out|temporarily|unavailable/i.test(check.detail))
+    || result.checks.some(check => check.name === 'spawn' && TRANSIENT_FAILURE.test(check.detail))
 }
 
 async function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
