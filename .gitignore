@@ -53,3 +53,18 @@ coverage/
 # Misc
 *.log
 npm-debug.log*
+
+# Local agent tooling. These are per-machine installs, not deliverables: the
+# gstack clone installs to ~/.claude/skills/gstack and each opencode checkout
+# is a host config. Two skill files stay tracked because the Stop-Slop gate
+# reads them, so ignore each skill directory's contents and re-include the
+# whole tracked paths.
+.agents/skills/*/
+!.agents/skills/security-review/
+!.agents/skills/performance-review/
+.opencode/
+opencode.json
+opencode.json.bak-*
+
+# A nested checkout of the superpowers repository, not part of this tree.
+docs/superpowers/
