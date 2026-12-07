@@ -76,14 +76,35 @@ export class FileRunJournal implements RunJournal {
       throw error
     }
 
+    // macOS writes an AppleDouble `._name` sibling for every file on a volume
+    // without native extended attributes, such as an exFAT external disk.
+    // `._run_x.json` ends in `.json`, so a plain suffix filter reads a resource
+    // fork as a run record and the JSON parse throws, which took down every
+    // command that lists runs. The trials runner and the prose linters filter
+    // the same way.
     const records = await Promise.all(
       entries
-        .filter(entry => entry.endsWith('.json'))
-        .map(entry => this.load(entry.slice(0, -'.json'.length))),
+        .filter(entry => entry.endsWith('.json') && !entry.startsWith('._'))
+        .map(entry => this.loadForListing(entry.slice(0, -'.json'.length))),
     )
     return records
       .filter((record): record is RunRecord => record !== null)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  }
+
+  /**
+   * Read one record for a listing, treating an unreadable file as absent.
+   *
+   * `load` stays strict so `runs show <id>` reports a corrupt record instead of
+   * calling it missing. A listing has the opposite requirement: one damaged
+   * file must not hide the runs that are intact.
+   */
+  private async loadForListing(id: string): Promise<RunRecord | null> {
+    try {
+      return await this.load(id)
+    } catch {
+      return null
+    }
   }
 
   /** Mark runs left active by a process restart as interrupted, never completed. */

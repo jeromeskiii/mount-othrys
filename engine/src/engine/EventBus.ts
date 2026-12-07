@@ -36,4 +36,16 @@ export class EventBus {
   emit<K extends keyof EngineEvents>(event: K, payload: EngineEvents[K]): boolean {
     return this.emitter.emit(event, payload)
   }
+
+  /**
+   * Drop every listener.
+   *
+   * A renderer attaches to the bus for the length of one run. Without this the
+   * listeners accumulate across runs in a long-lived process, and each run
+   * prints its progress once per renderer attached earlier.
+   */
+  removeAllListeners(): this {
+    this.emitter.removeAllListeners()
+    return this
+  }
 }

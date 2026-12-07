@@ -6,6 +6,7 @@ import { TITAN_REGISTRY, UnknownTitanError, getTitan, listTitans } from './modes
 import { TitanMode } from './modes/types.js'
 import { route } from './router.js'
 import { WorkflowRunner, workflowSucceeded } from './workflow/runner.js'
+import { renderProgress } from './workflow/progress.js'
 import { PythonTitanAdapter } from './adapters/python-adapter.js'
 import { ThemisAdapter } from './adapters/themis-adapter.js'
 import { TitanAdapter } from './adapters/types.js'
@@ -59,7 +60,7 @@ program
 
     if (opts.execute) {
       const workdir = resolveWorkdir(opts.workdir)
-      const { config, runner } = await createWorkflowRunner(workdir)
+      const { config, runner, dispose } = await createWorkflowRunner(workdir, { quiet: opts.json })
       const cancellation = createCancellation()
       const workflowResult = await runner.run(message, {
         rootDir: config.rootDir,
@@ -71,6 +72,7 @@ program
         signal: cancellation.signal,
         maxAttempts: attemptsFromRetries(opts.retries),
       })
+      dispose()
       cancellation.dispose()
       if (opts.json) {
         console.log(JSON.stringify(workflowResult, null, 2))
@@ -164,7 +166,7 @@ program
       }
     }
     const workdir = resolveWorkdir(opts.workdir)
-    const { config, runner } = await createWorkflowRunner(workdir)
+    const { config, runner, dispose } = await createWorkflowRunner(workdir, { quiet: opts.json })
     const cancellation = createCancellation()
     const result = await runner.run(message, {
       rootDir: config.rootDir,
@@ -178,6 +180,7 @@ program
       maxAttempts: attemptsFromRetries(opts.retries),
     })
     cancellation.dispose()
+    dispose()
 
     if (opts.json) {
       console.log(JSON.stringify(result, null, 2))
@@ -267,7 +270,7 @@ runsCmd
       process.exitCode = 1
       return
     }
-    const { config, runner } = await createWorkflowRunner(workdir)
+    const { config, runner, dispose } = await createWorkflowRunner(workdir, { quiet: opts.json })
     const cancellation = createCancellation()
     const result = await runner.run(record.prompt, {
       rootDir: config.rootDir,
@@ -277,6 +280,7 @@ runsCmd
       maxAttempts: attemptsFromRetries(opts.retries),
     })
     cancellation.dispose()
+    dispose()
     console.log(opts.json ? JSON.stringify(result, null, 2) : `${result.status}: ${result.output}`)
     process.exit(workflowSucceeded(result) ? 0 : 1)
   })
@@ -483,9 +487,13 @@ function checkpointFor(workdir: string): AuditCheckpoint | undefined {
   return checkpointsEnabled() ? new AuditCheckpoint(workdir) : undefined
 }
 
-async function createWorkflowRunner(workdir: string): Promise<{
+async function createWorkflowRunner(
+  workdir: string,
+  options: { quiet?: boolean } = {},
+): Promise<{
   config: ReturnType<typeof loadConfig>
   runner: WorkflowRunner
+  dispose: () => void
 }> {
   const config = loadConfig()
   const venvs = { ...resolveVenvs(config.rootDir), ...config.pythonVenvs }
@@ -493,9 +501,19 @@ async function createWorkflowRunner(workdir: string): Promise<{
   const journal = new FileRunJournal(workdir)
   await journal.reconcileInterrupted()
   const auditTrail = new AuditTrail(workdir, checkpointFor(workdir), S3AuditAnchor.fromEnv())
+  // Progress goes to stderr, so stdout stays the result and `--json` keeps a
+  // parseable document. Without a subscriber the engine discarded every event.
+  const progress = renderProgress({ quiet: options.quiet })
   return {
     config,
-    runner: new WorkflowRunner(adapters, { rootDir: config.rootDir, workdir, journal, auditTrail }),
+    runner: new WorkflowRunner(adapters, {
+      rootDir: config.rootDir,
+      workdir,
+      journal,
+      auditTrail,
+      eventBus: progress.eventBus,
+    }),
+    dispose: progress.dispose,
   }
 }
 
