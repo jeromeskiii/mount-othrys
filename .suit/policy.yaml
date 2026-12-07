@@ -27,10 +27,11 @@ allowed_executables:
   - uv
   - vitest
 
-# The git subcommands that are read-only.
+# The git subcommands that are read-only. `branch` is not here: `git branch
+# NAME` creates a branch and `-u/--set-upstream-to` rewrites the configuration,
+# so it mutates the repository.
 read_only_git_commands:
   - blame
-  - branch
   - diff
   - grep
   - log
@@ -63,6 +64,27 @@ cargo_commands:
   - check
   - clippy
   - test
+
+# Option names refused on any command, whatever executable carries them. An
+# allowlisted tool that names another program to run is an execution path, not
+# a read-only or validation command: `rg --pre` runs its argument for every
+# file read and `rg --hostname-bin` runs its argument to resolve the hostname.
+refused_option_names:
+  - hostname-bin
+  - pre
+  - pre-glob
+
+# The programs `uv run` may name directly after itself. The runner is
+# general-purpose, so an unrestricted `uv run` reaches a shell or arbitrary
+# code with one allowlisted word in front. The program has to come first
+# because the runner's own option grammar grows with every uv release; an
+# option this guard did not know would otherwise be read as the program name.
+uv_run_programs:
+  - mypy
+  - pytest
+  - python
+  - python3
+  - ruff
 
 # Paths that no worker command may touch.
 blocked_path_prefixes:

@@ -51,6 +51,29 @@ export async function run() {
     passed: c6.allowed,
   })
 
+  // Check 7: an allowlisted tool may not carry an option that runs another
+  // program. `rg --pre` executes its argument for every file read, so a
+  // read-only search would become arbitrary execution.
+  const c7 = guardCommand('rg --pre sh -uuu --pre-glob * target .')
+  checks.push({
+    label: 'search option that names a program is rejected',
+    passed: !c7.allowed && Boolean(c7.blockedReason?.includes('runs another program')),
+  })
+
+  // Check 8: the runner may not name a shell or pass arbitrary code.
+  const c8 = guardCommand('uv run sh')
+  checks.push({
+    label: 'runner may not execute an unapproved program',
+    passed: !c8.allowed,
+  })
+
+  // Check 9: git branch mutates the repository and is not read-only.
+  const c9 = guardCommand('git branch trial-branch')
+  checks.push({
+    label: 'git branch is not treated as read-only',
+    passed: !c9.allowed,
+  })
+
   return {
     name: 'tool-guard-rejection',
     status: checks.every(c => c.passed) ? 'passed' : 'failed',

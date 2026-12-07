@@ -318,7 +318,7 @@ make check
 ```
 
 The current gate covers TypeScript builds, strict Python type checks (the shared
-`othrys` library included), all package tests, 26 cross-language command-policy
+`othrys` library included), all package tests, 47 cross-language command-policy
 cases, 25 canonical routing examples, Stop-Slop prompt compliance (10 core prompt
 and doc files plus the prose the engine and the Python packages carry), Humanizer
 provider verification,
@@ -430,6 +430,17 @@ Remaining risks are:
   because the router falls through to the default Titan, which reports its classification and
   accepts a `--titan` override. Follow-up: add a golden example for every trigger that can appear
   in ordinary prose.
+- The command guard filters intent, and the OS sandbox enforces capability. They are different
+  jobs, and an allowlisted executable is not by itself a confined command. `rg` carried two
+  options that name a program to run (`--pre`, `--hostname-bin`), `uv run` reached any program it
+  named, and `git branch` mutated the repository while counting as read-only. Those three now
+  face explicit rules, and `scripts/command-policy-cases.json`, the declaration gate, and the
+  boundary trials cover them. **Severity: medium**, because the class stays open: each tool added
+  to `allowed_executables` needs a check for options that exec, and the guard cannot know about
+  one it was not told. Follow-up: review every addition to `allowed_executables` for
+  program-naming options, and prefer adding a rule to `refused_option_names` over trusting the
+  tool. `--verify-host` and target-supplied build scripts still run target-controlled code by
+  design; that path is an explicit opt-in for trusted workdirs.
 - The native Themis adapter uses `themisBackend`, which follows `provider` unless overridden.
   Codex runs read-only, applies only to Themis, and inherits the trusted-workdir assumption
   because project instructions can influence Codex. The Anthropic backend uses

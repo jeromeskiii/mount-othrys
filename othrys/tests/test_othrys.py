@@ -182,6 +182,42 @@ def test_command_policy_rejects_mutating_git_flags_and_path_options() -> None:
     assert parse_command("git status --git-dir=/tmp/outside").reason is not None
 
 
+def test_command_policy_refuses_options_that_name_a_program() -> None:
+    # rg --pre runs its argument for every file read and --hostname-bin runs its
+    # argument to resolve the hostname, so an allowlisted read-only search
+    # becomes arbitrary execution. rg also accepts the long form with one dash.
+    for command in (
+        "rg --pre sh target .",
+        "rg --pre=cat target .",
+        "rg -pre=cat target .",
+        "rg --hostname-bin=sh target .",
+        "rg --pre-glob '*' target .",
+    ):
+        decision = parse_command(command)
+        assert decision.argv is None, command
+        assert decision.reason is not None and "runs another program" in decision.reason
+
+    # A different option that merely shares the prefix stays allowed.
+    assert parse_command("rg --prebuilt target .").argv is not None
+
+
+def test_command_policy_restricts_uv_run_to_approved_programs() -> None:
+    assert parse_command("uv run sh").reason is not None
+    assert parse_command("uv run python -c 'import os'").reason is not None
+    assert parse_command("uv run --package evil sh").reason is not None
+    assert parse_command("uv run").reason is not None
+
+    assert parse_command("uv run pytest tests -q").argv is not None
+    assert parse_command("uv run python -m pytest tests").argv is not None
+
+
+def test_command_policy_does_not_treat_git_branch_as_read_only() -> None:
+    # git branch NAME creates a branch and -u rewrites the configuration.
+    assert parse_command("git branch evilbranch").reason is not None
+    assert parse_command("git branch -u origin/main x").reason is not None
+    assert parse_command("git log --oneline -5").argv is not None
+
+
 def test_active_sandbox_reexecs_without_a_nested_sandbox(tmp_path: Path) -> None:
     result = run_isolated(
         (sys.executable, "-c", "print('already isolated')"),

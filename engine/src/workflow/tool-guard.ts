@@ -26,7 +26,7 @@ const BLOCKED_PATH_PATTERNS = [
 const ALLOWED_EXECUTABLES = new Set([
   'cargo', 'cat', 'git', 'ls', 'make', 'mypy', 'npm', 'pnpm', 'pytest', 'python', 'python3', 'rg', 'ruff', 'tsc', 'uv', 'vitest',
 ])
-const READ_ONLY_GIT_COMMANDS = new Set(['blame', 'branch', 'diff', 'grep', 'log', 'ls-files', 'rev-parse', 'show', 'status'])
+const READ_ONLY_GIT_COMMANDS = new Set(['blame', 'diff', 'grep', 'log', 'ls-files', 'rev-parse', 'show', 'status'])
 const GIT_MUTATING_FLAGS = new Set([
   '--copy', '--create-reflog', '--delete', '--edit-description', '--set-branch-description',
   '--set-upstream-to', '--track', '--unset-upstream', '--output', '--ext-diff', '--no-ext-diff', '--textconv',
@@ -35,6 +35,66 @@ const NPM_SCRIPTS = new Set(['build', 'lint', 'test', 'typecheck'])
 const MAKE_TARGETS = new Set(['build', 'check', 'test', 'typecheck'])
 const PYTHON_MODULES = new Set(['mypy', 'py_compile', 'pytest'])
 const CARGO_COMMANDS = new Set(['build', 'check', 'clippy', 'test'])
+/**
+ * Option names refused wherever they appear.
+ *
+ * An allowlisted tool stays dangerous while it carries an option that names a
+ * program to run. `rg --pre` executes its argument for every file read, and
+ * `rg --hostname-bin` executes its argument to resolve the hostname, so a
+ * read-only search becomes arbitrary execution. `rg` accepts the long form
+ * with one leading dash as well, so `flagName` strips the dashes and the
+ * `=value` tail before comparing.
+ */
+const REFUSED_FLAG_NAMES = new Set(['pre', 'pre-glob', 'hostname-bin'])
+
+/** The option name an argument spells, without its dashes and `=value` tail. */
+function flagName(argument: string): string | undefined {
+  if (!argument.startsWith('-') || argument === '-') return undefined
+  const withoutDashes = argument.replace(/^-+/, '')
+  const equals = withoutDashes.indexOf('=')
+  return (equals >= 0 ? withoutDashes.slice(0, equals) : withoutDashes).toLowerCase()
+}
+
+function carriesRefusedFlag(arguments_: string[]): boolean {
+  return arguments_.some(argument => {
+    const name = flagName(argument)
+    return name !== undefined && REFUSED_FLAG_NAMES.has(name)
+  })
+}
+
+/**
+ * Programs `uv run` may name. `uv run` is general-purpose: `uv run sh` and
+ * `uv run python -c '...'` reach a shell or arbitrary code with one allowlisted
+ * word in front.
+ *
+ * The program comes first, right after `run`. That keeps the rule
+ * independent of the runner's own option grammar, which grows with every `uv`
+ * release and resists tracking here: the guard would read an unknown option as
+ * the program name. Options for the named program follow it and face the same
+ * rule the bare command would.
+ */
+const UV_RUN_PROGRAMS = new Set(['pytest', 'mypy', 'ruff', 'python', 'python3'])
+
+function uvRunReason(arguments_: string[]): string | undefined {
+  const program = arguments_[0]
+  if (program === undefined) {
+    return 'Refused: uv run must name an approved program'
+  }
+  if (!UV_RUN_PROGRAMS.has(program)) {
+    return `Refused: uv run may not execute ${program}`
+  }
+  if (program === 'python' || program === 'python3') {
+    const pythonArguments = arguments_.slice(1)
+    const runsModule = pythonArguments.length >= 2
+      && pythonArguments[0] === '-m'
+      && PYTHON_MODULES.has(pythonArguments[1])
+    if (!runsModule && !(pythonArguments.length === 1 && pythonArguments[0] === '--version')) {
+      return 'Refused: Python command is not an approved module invocation'
+    }
+  }
+  return undefined
+}
+
 const CARGO_SAFE_FLAGS = new Set([
   '--all', '--all-features', '--all-targets', '--benches', '--bins', '--examples',
   '--frozen', '--future-incompat-report', '--lib', '--locked', '--no-default-features',
@@ -72,6 +132,8 @@ export const EFFECTIVE_COMMAND_POLICY = {
   makeTargets: [...MAKE_TARGETS].sort(),
   pythonModules: [...PYTHON_MODULES].sort(),
   cargoCommands: [...CARGO_COMMANDS].sort(),
+  refusedOptionNames: [...REFUSED_FLAG_NAMES].sort(),
+  uvRunPrograms: [...UV_RUN_PROGRAMS].sort(),
 } as const
 
 export interface GuardCheck {
@@ -136,6 +198,9 @@ export function parseGuardedCommand(command: string): GuardedCommand {
   }
 
   const arguments_ = argv.slice(1)
+  if (carriesRefusedFlag(arguments_)) {
+    return { argv: null, reason: 'Refused: command contains an option that runs another program' }
+  }
   if (executable === 'git') {
     if (!arguments_.length || !READ_ONLY_GIT_COMMANDS.has(arguments_[0])) {
       return { argv: null, reason: 'Refused: git command is not read-only' }
@@ -162,8 +227,13 @@ export function parseGuardedCommand(command: string): GuardedCommand {
       prev = argument
     }
   }
-  if (executable === 'uv' && !(arguments_.length >= 2 && (arguments_[0] === 'run' || arguments_[0] === 'venv'))) {
-    return { argv: null, reason: 'Refused: uv command is not an approved runner invocation' }
+  if (executable === 'uv') {
+    if (arguments_[0] === 'run') {
+      const reason = uvRunReason(arguments_.slice(1))
+      if (reason) return { argv: null, reason }
+    } else if (!(arguments_.length >= 2 && arguments_[0] === 'venv')) {
+      return { argv: null, reason: 'Refused: uv command is not an approved runner invocation' }
+    }
   }
   if (executable === 'make' && (arguments_.length !== 1 || !MAKE_TARGETS.has(arguments_[0]))) {
     return { argv: null, reason: 'Refused: make command is not an approved validation target' }

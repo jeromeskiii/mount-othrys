@@ -14,7 +14,14 @@ const PROBES_DIR = join(ROOT, 'probes')
 
 async function main() {
   console.log('=== Mount Othrys Boundary Trials ===')
-  const probeFiles = readdirSync(PROBES_DIR).filter(f => f.endsWith('.mjs')).sort()
+  // macOS writes an AppleDouble `._name` sibling for every file on a volume
+  // without native extended attributes, such as an exFAT external disk. Those
+  // siblings are resource forks, not JavaScript, and importing one fails the
+  // run with a syntax error that has nothing to do with the boundary. Vitest
+  // and the prose linters filter them for the same reason.
+  const probeFiles = readdirSync(PROBES_DIR)
+    .filter(f => f.endsWith('.mjs') && !f.startsWith('._'))
+    .sort()
 
   let totalProbes = 0
   let passedProbes = 0

@@ -62,6 +62,8 @@ checks = [
     ("make_targets", declared.get("make_targets"), command["makeTargets"]),
     ("python_modules", declared.get("python_modules"), command["pythonModules"]),
     ("cargo_commands", declared.get("cargo_commands"), command["cargoCommands"]),
+    ("refused_option_names", declared.get("refused_option_names"), command["refusedOptionNames"]),
+    ("uv_run_programs", declared.get("uv_run_programs"), command["uvRunPrograms"]),
     ("blocked_path_prefixes", declared.get("blocked_path_prefixes"), command["blockedPathPrefixes"]),
     ("blocked_command_patterns", declared.get("blocked_command_patterns"), command["blockedCommands"]),
 ]

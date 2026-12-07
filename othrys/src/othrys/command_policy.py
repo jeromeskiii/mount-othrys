@@ -10,7 +10,7 @@ _SHELL_SYNTAX: Final = frozenset("|;&><$\n\r")
 _ALLOWED_EXECUTABLES: Final = frozenset({
     "cargo", "cat", "git", "ls", "make", "mypy", "npm", "pnpm", "pytest", "python", "python3", "rg", "ruff", "tsc", "uv", "vitest",
 })
-_READ_ONLY_GIT_COMMANDS: Final = frozenset({"blame", "branch", "diff", "grep", "log", "ls-files", "rev-parse", "show", "status"})
+_READ_ONLY_GIT_COMMANDS: Final = frozenset({"blame", "diff", "grep", "log", "ls-files", "rev-parse", "show", "status"})
 _GIT_MUTATING_FLAGS: Final = frozenset({
     "--copy", "--create-reflog", "--delete", "--edit-description", "--set-branch-description",
     "--set-upstream-to", "--track", "--unset-upstream",
@@ -28,6 +28,55 @@ _CARGO_SAFE_FLAGS: Final = frozenset({
 })
 _CARGO_PARAM_FLAGS: Final = frozenset({"--bench", "--bin", "--example", "--package", "--test", "-p"})
 _SAFE_IDENTIFIER: Final = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+# An allowlisted tool stays dangerous while it carries an option that names a
+# program to run. ``rg --pre`` executes its argument for every file read, and
+# ``rg --hostname-bin`` executes its argument to resolve the hostname, so a
+# read-only search becomes arbitrary execution. ``rg`` accepts the long form
+# with one leading dash as well, so ``_flag_name`` strips the dashes and the
+# ``=value`` tail before comparing.
+_REFUSED_FLAG_NAMES: Final = frozenset({"pre", "pre-glob", "hostname-bin"})
+
+# Programs ``uv run`` may name. ``uv run`` is general-purpose: ``uv run sh`` and
+# ``uv run python -c '...'`` reach a shell or arbitrary code with one allowlisted
+# word in front. The program comes first, right after ``run``, so the rule stays
+# independent of the runner's own option grammar, which grows with every uv
+# release.
+_UV_RUN_PROGRAMS: Final = frozenset({"pytest", "mypy", "ruff", "python", "python3"})
+
+
+def _flag_name(argument: str) -> str | None:
+    """The option name an argument spells, without its dashes and ``=value`` tail."""
+    if not argument.startswith("-") or argument == "-":
+        return None
+    without_dashes = argument.lstrip("-")
+    return without_dashes.split("=", 1)[0].lower()
+
+
+def _carries_refused_flag(arguments: tuple[str, ...]) -> bool:
+    return any(
+        (name := _flag_name(argument)) is not None and name in _REFUSED_FLAG_NAMES
+        for argument in arguments
+    )
+
+
+def _uv_run_reason(arguments: tuple[str, ...]) -> str | None:
+    """Check the program ``uv run`` names right after itself."""
+    if not arguments:
+        return "Refused: uv run must name an approved program"
+    program = arguments[0]
+    if program not in _UV_RUN_PROGRAMS:
+        return f"Refused: uv run may not execute {program}"
+    if program in {"python", "python3"}:
+        python_arguments = arguments[1:]
+        runs_module = (
+            len(python_arguments) >= 2
+            and python_arguments[0] == "-m"
+            and python_arguments[1] in _PYTHON_MODULES
+        )
+        if not runs_module and python_arguments != ("--version",):
+            return "Refused: Python command is not an approved module invocation"
+    return None
 
 
 def _is_safe_cargo_arg(arg: str, prev: str) -> bool:
@@ -86,6 +135,8 @@ def _is_outside_workdir(argument: str) -> bool:
 
 def _command_reason(argv: tuple[str, ...]) -> str | None:
     executable, *arguments = argv
+    if _carries_refused_flag(tuple(arguments)):
+        return "Refused: command contains an option that runs another program"
     if executable == "git":
         if not arguments or arguments[0] not in _READ_ONLY_GIT_COMMANDS:
             return "Refused: git command is not read-only"
@@ -110,7 +161,11 @@ def _command_reason(argv: tuple[str, ...]) -> str | None:
                 return "Refused: cargo command contains an unapproved option or target"
             prev = arg
     if executable == "uv":
-        if len(arguments) < 2 or arguments[0] not in {"run", "venv"}:
+        if arguments and arguments[0] == "run":
+            reason = _uv_run_reason(tuple(arguments[1:]))
+            if reason is not None:
+                return reason
+        elif not (len(arguments) >= 2 and arguments[0] == "venv"):
             return "Refused: uv command is not an approved runner invocation"
     if executable == "make":
         if len(arguments) != 1 or arguments[0] not in _MAKE_TARGETS:
