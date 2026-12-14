@@ -46,6 +46,7 @@ HUMANIZER_URL_ENV_VAR = "OTHRYS_HUMANIZER_URL"
 HUMANIZER_MODEL_ENV_VAR = "OTHRYS_HUMANIZER_MODEL"
 HUMANIZER_DEFAULT_URL = "http://127.0.0.1:8080"
 HUMANIZER_DEFAULT_MODEL = "local-model"
+MARTLLM_BASE_URL = "https://api.martllm.com/v1"
 
 
 def _model_version(model: str) -> tuple[int, int] | None:
@@ -73,8 +74,10 @@ class BaseLLM:
         self.config = self.context.apply_to(config or LLMConfig())
         load_env()
         self.provider_name = (self.config.provider or os.environ.get("OTHRYS_PROVIDER", "anthropic")).lower()
-        if self.provider_name not in {"anthropic", "openai", "humanizer"}:
+        if self.provider_name not in {"anthropic", "openai", "humanizer", "martllm"}:
             raise RuntimeError(f"Unsupported LLM provider: {self.provider_name}")
+        if self.provider_name == "martllm" and not re.fullmatch(r"[a-z0-9-]+/[a-z0-9._-]+", self.config.model, re.I):
+            raise RuntimeError("MartLLM requires an explicit vendor/model ID")
         if self.provider_name == "humanizer":
             # A local llama-server. It speaks the OpenAI-compatible API, so the
             # same client and the same agent loop take it on; only the endpoint
@@ -95,14 +98,21 @@ class BaseLLM:
             self.config = replace(
                 self.config, model=model, max_tokens=min(self.config.max_tokens, OPENAI_MAX_OUTPUT_TOKENS)
             )
-        api_key_name = "OPENAI_API_KEY" if self.provider_name == "openai" else "ANTHROPIC_API_KEY"
+        api_key_name = {
+            "openai": "OPENAI_API_KEY",
+            "martllm": "MARTLLM_API_KEY",
+            "anthropic": "ANTHROPIC_API_KEY",
+        }[self.provider_name]
         api_key = self.config.api_key or os.environ.get(api_key_name)
         if not api_key:
             raise RuntimeError(
                 f"{api_key_name} not set. Export it, pass --api-key, or add it to .env."
             )
-        if self.provider_name == "openai":
-            self.client = _openai_client(api_key, timeout)
+        if self.provider_name in {"openai", "martllm"}:
+            self.client = _openai_client(
+                api_key, timeout,
+                base_url=MARTLLM_BASE_URL if self.provider_name == "martllm" else None,
+            )
         else:
             self.client = anthropic.Anthropic(api_key=api_key, timeout=anthropic.Timeout(float(timeout)))
 
@@ -141,7 +151,7 @@ class BaseLLM:
 
     def call(self, system: str, messages: list[dict[str, Any]], max_tokens: int | None = None) -> str:
         effective_max = self._effective_max(max_tokens)
-        if self.provider_name in {"openai", "humanizer"}:
+        if self.provider_name in {"openai", "humanizer", "martllm"}:
             response = self.client.chat.completions.create(
                 model=self.config.model,
                 max_tokens=effective_max,
@@ -176,7 +186,7 @@ class BaseLLM:
         max_tokens: int | None = None,
         on_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> AgentRunResult:
-        if self.provider_name in {"openai", "humanizer"}:
+        if self.provider_name in {"openai", "humanizer", "martllm"}:
             return self._run_openai_agent(system, user_prompt, tools, tool_dispatch, max_iterations, max_tokens, on_event)
 
         system_blocks = self._system_block(system)

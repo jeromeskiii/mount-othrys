@@ -39,7 +39,7 @@ export interface EngineContextEnvelope {
 }
 
 export interface TitanRuntimeSettings {
-  provider?: 'anthropic' | 'openai' | 'humanizer'
+  provider?: 'anthropic' | 'openai' | 'humanizer' | 'martllm'
   model?: string
   thinkingBudget?: number
   maxTokens?: number

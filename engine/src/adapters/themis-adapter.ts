@@ -41,7 +41,7 @@ export interface ThemisAdapterOptions {
    * Anthropic Messages API. `codex` delegates the request to the Codex CLI and
    * its ChatGPT OAuth session.
    */
-  backend?: 'anthropic' | 'openai' | 'humanizer' | 'codex'
+  backend?: 'anthropic' | 'openai' | 'humanizer' | 'martllm' | 'codex'
   humanizerBaseUrl?: string
   /**
    * Injection seam for tests. Defaults to an OpenAI-backed provider; supplying
@@ -57,6 +57,9 @@ export class ThemisAdapter implements TitanAdapter {
   private maxTokens: number
 
   constructor(options: ThemisAdapterOptions) {
+    if (options.backend === 'martllm' && !/^[a-z0-9-]+\/[a-z0-9._-]+$/i.test(options.model ?? '')) {
+      throw new Error('MartLLM requires an explicit vendor/model ID')
+    }
     this.maxTokens = Math.max(1, options.maxTokens ?? 16_000)
     this.provider =
       options.provider ??
@@ -79,11 +82,12 @@ export class ThemisAdapter implements TitanAdapter {
                 ...(options.model ? { model: options.model } : {}),
                 timeoutMs: options.timeoutMs,
               })
-            : new OpenAIProvider({
-                apiKey: options.apiKey,
-                defaultModel: options.model ?? 'gpt-4o',
-                timeoutMs: options.timeoutMs,
-              }))
+             : new OpenAIProvider({
+                 apiKey: options.apiKey,
+                 defaultModel: options.model ?? 'gpt-4o',
+                 timeoutMs: options.timeoutMs,
+                 ...(options.backend === 'martllm' ? { baseUrl: 'https://api.martllm.com/v1' } : {}),
+               }))
   }
 
   async execute(input: TitanInput): Promise<TitanOutput> {

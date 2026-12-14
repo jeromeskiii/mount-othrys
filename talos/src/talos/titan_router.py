@@ -112,7 +112,7 @@ def forward_to_titan(result: RouteResult, args: list[str], *, workdir: Path | No
             cmd,
             workdir=workdir or Path.cwd(),
             env=safe_env(env, allowed_extra={
-                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT", "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS",
+                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MARTLLM_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT", "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS",
                 "TALOS_STATE_DIR",
             }),
             timeout=600,
@@ -131,7 +131,7 @@ def forward_to_titan_binary(result: RouteResult, args: list[str], binary_path: s
             cmd,
             workdir=workdir or Path.cwd(),
             env=safe_env(allowed_extra={
-                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT", "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS",
+                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MARTLLM_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT", "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS",
                 "TALOS_STATE_DIR",
             }),
             timeout=600,

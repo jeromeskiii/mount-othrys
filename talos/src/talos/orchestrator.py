@@ -136,7 +136,7 @@ class TalosOrchestrator:
                 cmd,
                 workdir=self.workdir,
                 env=safe_env(os.environ, allowed_extra={
-                    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT",
+                    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MARTLLM_API_KEY", "OTHRYS_PROVIDER", "OTHRYS_CONTEXT",
                     "OTHRYS_ALLOWED_TOOLS", "OTHRYS_WRITABLE_PATHS", "TALOS_SESSION", "TALOS_STATE_DIR",
                 }),
                 timeout=600,

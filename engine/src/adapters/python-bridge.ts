@@ -111,6 +111,9 @@ export function buildTitanInvocation(
       if (providerKey) {
         env.OPENAI_API_KEY = providerKey
       }
+    } else if (provider === 'martllm') {
+      const providerKey = apiKeys['martllm'] ?? apiKeys['MARTLLM_API_KEY'] ?? process.env.MARTLLM_API_KEY
+      if (providerKey) env.MARTLLM_API_KEY = providerKey
     }
   } else {
     // Direct adapter callers retain the Python provider default without
@@ -123,6 +126,10 @@ export function buildTitanInvocation(
         : undefined
     if (providerKey && selectedProvider === 'openai') env.OPENAI_API_KEY = providerKey
     if (providerKey && selectedProvider === 'anthropic') env.ANTHROPIC_API_KEY = providerKey
+    if (selectedProvider === 'martllm') {
+      const martllmKey = apiKeys['martllm'] ?? apiKeys['MARTLLM_API_KEY'] ?? process.env.MARTLLM_API_KEY
+      if (martllmKey) env.MARTLLM_API_KEY = martllmKey
+    }
   }
 
   const titanDir = titan.pythonModule ?? titan.name.toLowerCase()

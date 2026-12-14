@@ -51,6 +51,26 @@ describe('themis provider selection', () => {
     expect(url).toBe('http://127.0.0.1:8080/v1/chat/completions')
   })
 
+  it('uses MartLLM only when explicitly selected', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      model: 'vendor/model',
+      choices: [{ message: { content: 'martllm answer' } }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const adapter = new ThemisAdapter({
+      apiKey: 'test-martllm-key',
+      backend: 'martllm',
+      model: 'vendor/model',
+    })
+    const result = await adapter.execute(input)
+    expect(result.output).toBe('martllm answer')
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('https://api.martllm.com/v1/chat/completions')
+    expect((init.headers as Record<string, string>).authorization).toBe('Bearer test-martllm-key')
+    expect(JSON.parse(init.body as string).model).toBe('vendor/model')
+  })
+
   it('uses the Anthropic Messages API when the Anthropic backend is selected', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       model: 'claude-test',

@@ -198,6 +198,7 @@ describe('engine config persistence (D-9)', () => {
     expect(resolveThemisBackend(config)).toBe('humanizer')
     expect(resolveThemisBackend(loadConfig({ rootDir: root, provider: 'openai' }))).toBe('openai')
     expect(resolveThemisBackend(loadConfig({ rootDir: root, provider: 'anthropic' }))).toBe('anthropic')
+    expect(resolveThemisBackend(loadConfig({ rootDir: root, provider: 'martllm' }))).toBe('martllm')
   })
 
   it('maps GPT model defaults away from the Anthropic API', () => {

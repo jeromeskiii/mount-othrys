@@ -35,6 +35,43 @@ def test_openai_provider_completes_without_anthropic(monkeypatch) -> None:
     assert completions.requests[0]["model"] == "gpt-test"
     assert completions.requests[0]["messages"][0]["role"] == "system"
 
+def test_martllm_uses_its_own_key_endpoint_and_openai_tool_loop(monkeypatch) -> None:
+    monkeypatch.setenv("MARTLLM_API_KEY", "test-martllm-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated-key")
+    options: list[dict[str, Any]] = []
+    completions = FakeCompletions(
+        [SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content="pong", tool_calls=[]), finish_reason="stop",
+        )])]
+    )
+
+    def client(**kwargs: Any) -> Any:
+        options.append(kwargs)
+        return fake_client(completions)
+
+    monkeypatch.setattr(llm_module, "openai", SimpleNamespace(OpenAI=client))
+    llm = BaseLLM(LLMConfig(provider="martllm", model="vendor/model"))
+    result = llm.run_agent("system", "ping", [], lambda *_: ("unused", False))
+    assert options[0]["api_key"] == "test-martllm-key"
+    assert options[0]["base_url"] == "https://api.martllm.com/v1"
+    assert completions.requests[0]["model"] == "vendor/model"
+    assert result.final_text == "pong"
+
+def test_martllm_refuses_missing_key(monkeypatch) -> None:
+    import pytest
+
+    monkeypatch.delenv("MARTLLM_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated-key")
+    with pytest.raises(RuntimeError, match="MARTLLM_API_KEY not set"):
+        BaseLLM(LLMConfig(provider="martllm", model="vendor/model"))
+
+def test_martllm_refuses_unnamespaced_default_model(monkeypatch) -> None:
+    import pytest
+
+    monkeypatch.setenv("MARTLLM_API_KEY", "test-martllm-key")
+    with pytest.raises(RuntimeError, match="explicit vendor/model ID"):
+        BaseLLM(LLMConfig(provider="martllm", model="gpt-4o-mini"))
+
 
 def test_openai_provider_preserves_governed_tool_dispatch(monkeypatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")

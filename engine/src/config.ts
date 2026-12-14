@@ -12,13 +12,13 @@ import {
 import { randomUUID } from 'node:crypto'
 import { resolve, dirname } from 'node:path'
 
-export type ThemisBackend = 'anthropic' | 'openai' | 'humanizer' | 'codex'
+export type ThemisBackend = 'anthropic' | 'openai' | 'humanizer' | 'martllm' | 'codex'
 
 export const ANTHROPIC_DEFAULT_MODEL = 'claude-opus-4-5'
 
 export interface EngineConfig {
   rootDir: string
-  provider: 'anthropic' | 'openai' | 'humanizer'
+  provider: 'anthropic' | 'openai' | 'humanizer' | 'martllm'
   /**
    * Backend for the native Themis advisor.
    *
@@ -63,11 +63,12 @@ export function resolveThemisBackend(config: Pick<EngineConfig, 'themisBackend' 
   if (config.themisBackend) return config.themisBackend
   return config.provider === 'anthropic' ? 'anthropic'
     : config.provider === 'humanizer' ? 'humanizer'
+      : config.provider === 'martllm' ? 'martllm'
       : 'openai'
 }
 
 /** Keep a known GPT/Codex model id from reaching the Anthropic API. */
-export function resolveProviderModel(provider: 'anthropic' | 'openai' | 'humanizer', model: string): string {
+export function resolveProviderModel(provider: EngineConfig['provider'], model: string): string {
   if (provider === 'anthropic' && /^(?:gpt-|codex)/i.test(model)) return ANTHROPIC_DEFAULT_MODEL
   return model
 }
@@ -119,13 +120,14 @@ function coerce(raw: unknown): Partial<EngineConfig> {
   const value = raw as Record<string, unknown>
   const out: Partial<EngineConfig> = {}
 
-  if (value.provider === 'anthropic' || value.provider === 'openai' || value.provider === 'humanizer') {
+  if (value.provider === 'anthropic' || value.provider === 'openai' || value.provider === 'humanizer' || value.provider === 'martllm') {
     out.provider = value.provider
   }
   if (
     value.themisBackend === 'anthropic'
     || value.themisBackend === 'openai'
     || value.themisBackend === 'humanizer'
+    || value.themisBackend === 'martllm'
     || value.themisBackend === 'codex'
   ) {
     out.themisBackend = value.themisBackend

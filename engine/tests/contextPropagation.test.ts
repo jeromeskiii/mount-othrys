@@ -216,6 +216,19 @@ describe('engine context propagation (MF-1)', () => {
     expect(invocation.env.OTHRYS_WRITABLE_PATHS).toBe('.sisyphus/')
   })
 
+  it('forwards only the selected MartLLM credential to a worker', () => {
+    const invocation = buildTitanInvocation(
+      talos, { prompt: 'ping', workdir: sandbox }, '/repo', {},
+      { martllm: 'test-martllm-key', openai: 'unrelated-key' },
+      { provider: 'martllm', model: 'vendor/model' },
+    )
+    expect(invocation.env.OTHRYS_PROVIDER).toBe('martllm')
+    expect(invocation.env.MARTLLM_API_KEY).toBe('test-martllm-key')
+    expect(invocation.env.OPENAI_API_KEY).toBeUndefined()
+    expect(invocation.env.ANTHROPIC_API_KEY).toBeUndefined()
+    expect(JSON.parse(invocation.env[CONTEXT_ENV_VAR] as string).model).toBe('vendor/model')
+  })
+
   it('gives Kronos the workdir scope its delegated Titans need', () => {
     const invocation = buildTitanInvocation(
       { ...TITAN_REGISTRY.kronos },
