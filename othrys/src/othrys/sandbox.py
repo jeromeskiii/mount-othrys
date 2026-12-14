@@ -438,6 +438,10 @@ def _run_bwrap_isolated(
         # `--unshare-all` isolates the network namespace; a worker that has to
         # reach the model provider needs the host's network back.
         bwrap_cmd.append("--share-net")
+    # Keep the workdir visible but read-only: the worker's command and cwd live
+    # there, and the /tmp tmpfs above hides both when the workdir itself is not
+    # a declared write root. Only the roots below stay writable.
+    bwrap_cmd.extend(["--ro-bind", str(resolved_workdir), str(resolved_workdir)])
     for root in roots:
         bwrap_cmd.extend(["--bind", str(root), str(root)])
     for protected in protected_paths:
