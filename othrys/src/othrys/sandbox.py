@@ -438,11 +438,21 @@ def _run_bwrap_isolated(
         # `--unshare-all` isolates the network namespace; a worker that has to
         # reach the model provider needs the host's network back.
         bwrap_cmd.append("--share-net")
+    # Keep the workdir visible but read-only: the worker's command and cwd live
+    # there, and the /tmp tmpfs above hides both when the workdir itself is not
+    # a declared write root. Only the roots below stay writable.
+    bwrap_cmd.extend(["--ro-bind", str(resolved_workdir), str(resolved_workdir)])
     for root in roots:
         bwrap_cmd.extend(["--bind", str(root), str(root)])
     for protected in protected_paths:
-        if protected.exists():
+        # A tmpfs needs a mount-point directory. Hosted runners carry a regular
+        # file here (for example ~/.docker/config.json), and mounting a tmpfs
+        # over it aborts bwrap before the worker ever starts. Overlay files with
+        # an empty device instead; both forms hide the protected content.
+        if protected.is_dir():
             bwrap_cmd.extend(["--tmpfs", str(protected)])
+        elif protected.exists():
+            bwrap_cmd.extend(["--ro-bind", "/dev/null", str(protected)])
 
     bwrap_cmd.extend([
         "--chdir", str(resolved_workdir),

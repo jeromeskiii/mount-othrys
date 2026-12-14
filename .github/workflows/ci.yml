@@ -25,6 +25,14 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ matrix.pkg }}/package-lock.json
       - run: npm ci --include=dev --no-audit --no-fund
+      # Several engine tests spawn a Python worker through
+      # othrys.sandbox_runner, which imports the othrys package and its runtime
+      # dependencies. Without them the worker fails before the sandbox starts.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Install the Python worker library
+        run: pip install -e "$GITHUB_WORKSPACE/othrys"
       - run: npm run typecheck
       - run: npm run build
       - run: npm test -- --run

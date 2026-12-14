@@ -25,6 +25,15 @@ class FakeAdapter implements TitanAdapter {
   }
 }
 
+/** True when the host has an isolation backend the verifier can use. */
+function isolationAvailable(): boolean {
+  if (process.platform === 'darwin') return existsSync('/usr/bin/sandbox-exec')
+  if (process.platform === 'linux') {
+    return ['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap'].some(existsSync)
+  }
+  return false
+}
+
 describe('ModeEngine', () => {
   it('routes and executes through WorkflowRunner', async () => {
     const adapters = new Map<string, TitanAdapter>([
@@ -268,7 +277,7 @@ describe('ModeEngine', () => {
 
     const result = await engine.run('hello', { workdir, verifyTarget: true })
 
-    const isolated = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
+    const isolated = isolationAvailable()
     expect(result.verification.passed).toBe(isolated)
     if (isolated) {
       await expect(readFile(marker, 'utf8')).resolves.toBe('ran')
@@ -356,7 +365,7 @@ describe('ModeEngine', () => {
       verifyCommands: ['cargo check --help'],
     })
 
-    const isolated = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
+    const isolated = isolationAvailable()
     expect(result.verification.passed).toBe(isolated)
     expect(result.verification.checks[0]?.name).toBe('custom-1')
     expect(result.verification.provenance?.commands).toEqual([{

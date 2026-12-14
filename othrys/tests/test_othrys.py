@@ -144,14 +144,16 @@ def test_tool_dispatcher(tmp_path: Path):
     assert is_err
     assert "Refused" in out
 
-    # 6. Bash tool runs an approved command without a shell
+    # 6. Bash tool runs an approved command without a shell. Linux isolates
+    # through bubblewrap when it is installed, so the refusal only applies to
+    # a host without any backend.
     out, is_err = dispatch("bash", {"command": "python3 --version"})
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" or shutil.which("bwrap"):
         assert not is_err
         assert "Python" in out
     else:
         assert is_err
-        assert "SandboxUnavailableError" in out or "Seatbelt" in out
+        assert "bubblewrap" in out or "SandboxUnavailableError" in out
 
     # 7. Unknown tool
     out, is_err = dispatch("unknown_tool", {})
