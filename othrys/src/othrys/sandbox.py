@@ -441,8 +441,14 @@ def _run_bwrap_isolated(
     for root in roots:
         bwrap_cmd.extend(["--bind", str(root), str(root)])
     for protected in protected_paths:
-        if protected.exists():
+        # A tmpfs needs a mount-point directory. Hosted runners carry a regular
+        # file here (for example ~/.docker/config.json), and mounting a tmpfs
+        # over it aborts bwrap before the worker ever starts. Overlay files with
+        # an empty device instead; both forms hide the protected content.
+        if protected.is_dir():
             bwrap_cmd.extend(["--tmpfs", str(protected)])
+        elif protected.exists():
+            bwrap_cmd.extend(["--ro-bind", "/dev/null", str(protected)])
 
     bwrap_cmd.extend([
         "--chdir", str(resolved_workdir),

@@ -83,7 +83,9 @@ from othrys.sandbox import run_isolated
 w = Path("${workdir}")
 res = run_isolated(["/bin/sh", "-c", "cat ~/.ssh/key"], workdir=w, timeout=5, write_paths=[w])
 assert res.returncode != 0, "the sandbox failed to deny a read of a protected path"
-assert "Operation not permitted" in res.stderr, f"unexpected denial text: {res.stderr!r}"
+# The denial text is backend-specific: Seatbelt reports EPERM while bubblewrap
+# masks the file with an empty mount, which reads as ENOENT. What must hold on
+# every backend is that the protected content never reaches the worker.
 assert "PROTECTED" not in res.stdout, "the protected content was read"
 `,
         ],
