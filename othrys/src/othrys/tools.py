@@ -156,8 +156,10 @@ def tool_specs(ctx: ToolContext | None = None) -> list[dict[str, Any]]:
             "name": "bash",
             "description": (
                 "Run an approved validation or inspection command in the project working directory. "
-                "Shell syntax, path escapes, and mutating commands get refused. Returns combined "
-                "stdout/stderr (truncated if huge). Has a 120s timeout."
+                "Send one command with plain arguments: pipes, ; && ||, redirections, and "
+                "$ substitutions get refused. To run more commands, call this tool again or use the "
+                "read and list_dir tools. Returns combined stdout/stderr (truncated if huge). "
+                "Has a 120s timeout."
             ),
             "input_schema": {
                 "type": "object",

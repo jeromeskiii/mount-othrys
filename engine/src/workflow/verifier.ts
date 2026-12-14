@@ -99,6 +99,13 @@ interface VerificationCommand {
   timeout?: number
 }
 
+/** Inspect the verifier's canonical command plan without running target code. */
+export async function discoverVerificationCommands(workdir: string): Promise<Array<{ name: string; argv: string[] }>> {
+  return (await defaultCommands(workdir))
+    .filter((command): command is VerificationCommand & { argv: string[] } => command.argv !== null)
+    .map(command => ({ name: command.name, argv: [...command.argv] }))
+}
+
 function makeCheck(name: string, status: VerificationStatus, detail: string): VerificationCheck {
   return { name, status, passed: status === 'passed' || status === 'skipped', detail }
 }

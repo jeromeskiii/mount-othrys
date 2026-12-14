@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { formatValidationError, validateVerificationResult } from '../src/validation/validators'
+import {
+  formatValidationError,
+  validateVerificationResult,
+  validateWorkflowResult,
+} from '../src/validation/validators'
 
 describe('validation contracts', () => {
+  it('accepts a review-required workflow outcome as a terminal status', () => {
+    expect(validateWorkflowResult({
+      mode: 'talos',
+      phase: 'execute',
+      output: 'possible answer',
+      metadata: {},
+      status: 'needs_review',
+      verification: { passed: false, checks: [] },
+    }).status).toBe('needs_review')
+  })
+
   it('keeps accepting legacy verification records without provenance', () => {
     expect(validateVerificationResult({
       passed: true,

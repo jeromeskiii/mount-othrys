@@ -8,7 +8,7 @@ from typing import Final
 
 _SHELL_SYNTAX: Final = frozenset("|;&><$\n\r")
 _ALLOWED_EXECUTABLES: Final = frozenset({
-    "cargo", "cat", "git", "ls", "make", "mypy", "npm", "pnpm", "pytest", "python", "python3", "rg", "ruff", "tsc", "uv", "vitest",
+    "cargo", "cat", "echo", "git", "ls", "make", "mypy", "npm", "pnpm", "pytest", "python", "python3", "rg", "ruff", "tsc", "uv", "vitest",
 })
 _READ_ONLY_GIT_COMMANDS: Final = frozenset({"blame", "diff", "grep", "log", "ls-files", "rev-parse", "show", "status"})
 _GIT_MUTATING_FLAGS: Final = frozenset({

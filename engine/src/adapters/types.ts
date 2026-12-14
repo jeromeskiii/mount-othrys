@@ -1,4 +1,5 @@
 import { TitanConfig, TitanMode, VerificationResult } from '../modes/types.js'
+import type { EffectiveTaskGrant } from '../workflow/TaskGrant.js'
 
 export interface TitanInput {
   prompt: string
@@ -7,6 +8,7 @@ export interface TitanInput {
   session?: string
   signal?: AbortSignal
   correlationId?: string
+  taskGrant?: EffectiveTaskGrant
   onToolEvent?: (event: TitanToolEvent) => void
 }
 
@@ -19,7 +21,7 @@ export interface TitanOutput {
   metadata: Record<string, unknown>
   passed: boolean
   checks: VerificationResult['checks']
-  status?: 'completed' | 'intermediate' | 'failed'
+  status?: 'completed' | 'intermediate' | 'needs_review' | 'failed'
 }
 
 export interface TitanAdapter {

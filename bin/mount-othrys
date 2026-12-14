@@ -17,6 +17,8 @@ Commands:
     route <message>       Classify and route a request to the appropriate Titan
     titan [name]          Show Titan info or list all Titans
     ask <message>         Route and execute a natural-language request
+    tahrir                Survey target checks without executing them
+    autonomy status       Show installation autonomy ceilings
     config                View or edit engine configuration
     runs                  Inspect and manage durable workflow runs
     status                Show status of all Titans
@@ -122,7 +124,7 @@ case "${1:-help}" in
     help|--help|-h)
         show_help
         ;;
-    route|titan|ask|config|runs|audit-verify)
+    route|titan|ask|tahrir|autonomy|config|runs|audit-verify)
         run_engine "$@"
         ;;
     run)

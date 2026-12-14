@@ -12,7 +12,7 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
-DECLARATION="$ROOT/.suit/policy.yaml"
+DECLARATION="${OTHRYS_POLICY_DECLARATION:-$ROOT/.suit/policy.yaml}"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/othrys-policy.XXXXXX")
 trap 'rm -rf "$scratch"' 0
 trap 'exit 1' 1 2 3 15
@@ -36,13 +36,16 @@ fi
 node "$ROOT/engine/scripts/policy-declaration.mjs" > "$scratch/effective.json"
 
 # The declared boundary, read from the policy file.
-"$python_bin" - "$DECLARATION" "$scratch/effective.json" <<'PY' > "$scratch/declared.json"
+"$python_bin" - "$DECLARATION" "$scratch/effective.json" "$ROOT" <<'PY' > "$scratch/declared.json"
 import json
+import os
+from pathlib import Path
+import subprocess
 import sys
 
 import yaml
 
-declared_path, effective_path = sys.argv[1], sys.argv[2]
+declared_path, effective_path, installation_root = sys.argv[1:4]
 
 with open(declared_path, encoding="utf-8") as handle:
     declared = yaml.safe_load(handle)
@@ -71,6 +74,8 @@ checks = [
 declared_scopes = declared.get("titan_writable_paths") or {}
 declared_tools = declared.get("titan_python_tools") or {}
 declared_blocked = declared.get("titan_tool_blocked") or {}
+declared_autonomy = declared.get("titan_autonomy_ceiling")
+autonomy_reasons = declared.get("titan_autonomy_change_reason")
 
 for titan, scope in scopes.items():
     checks.append((f"titan_writable_paths.{titan}", declared_scopes.get(titan), scope["writablePaths"]))
@@ -78,6 +83,66 @@ for titan, scope in scopes.items():
     checks.append((f"titan_tool_blocked.{titan}", declared_blocked.get(titan), scope["toolBlocked"]))
 
 drift = []
+effective_autonomy = effective["titanAutonomyCeilings"]
+if not isinstance(declared_autonomy, dict):
+    drift.append("titan_autonomy_ceiling: not declared as a mapping")
+else:
+    if set(declared_autonomy) != set(effective_autonomy):
+        drift.append("titan_autonomy_ceiling: Titan names differ from the enforced registry")
+    for titan, ceiling in effective_autonomy.items():
+        if declared_autonomy.get(titan) != ceiling:
+            drift.append(
+                f"titan_autonomy_ceiling.{titan}: "
+                f"declared {declared_autonomy.get(titan)!r}, enforced {ceiling!r}"
+            )
+if not isinstance(autonomy_reasons, dict) or set(autonomy_reasons) != set(effective_autonomy):
+    drift.append("titan_autonomy_change_reason: each Titan needs a reason")
+else:
+    for titan, reason in autonomy_reasons.items():
+        if not isinstance(reason, str) or not reason.strip():
+            drift.append(f"titan_autonomy_change_reason.{titan}: missing reason")
+
+# A higher ceiling needs new rationale and a reviewed evidence report. Compare
+# with the committed installation policy, not a target project's policy file.
+repo_root = Path(installation_root).resolve()
+previous = subprocess.run(
+    ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+     "show", "HEAD:.suit/policy.yaml"],
+    cwd=repo_root, capture_output=True, text=True,
+    env={**os.environ, "GIT_PAGER": "cat"},
+    check=False,
+)
+if previous.returncode == 0:
+    old_policy = yaml.safe_load(previous.stdout)
+    old_ceilings = old_policy.get("titan_autonomy_ceiling", {}) if isinstance(old_policy, dict) else {}
+    old_reasons = old_policy.get("titan_autonomy_change_reason", {}) if isinstance(old_policy, dict) else {}
+    ranks = {"shadow": 0, "supervised": 1, "autonomous": 2}
+    if isinstance(declared_autonomy, dict) and isinstance(old_ceilings, dict):
+        for titan, new_phase in declared_autonomy.items():
+            old_phase = old_ceilings.get(titan)
+            if old_phase not in ranks or new_phase not in ranks:
+                continue
+            if new_phase == old_phase:
+                continue
+            if not isinstance(autonomy_reasons, dict) or autonomy_reasons.get(titan) == (
+                old_reasons.get(titan) if isinstance(old_reasons, dict) else None
+            ):
+                drift.append(f"titan_autonomy_change_reason.{titan}: ceiling change needs a new reason")
+            if ranks[new_phase] < ranks[old_phase]:
+                continue
+            report_path = repo_root / "docs" / "validation" / "autonomy" / f"{titan}.json"
+            try:
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+                if not (
+                    report.get("readyForReview") is True
+                    and report.get("titan") == titan
+                    and report.get("currentCeiling") == old_phase
+                    and report.get("proposedCeiling") == new_phase
+                    and report.get("blockers") == []
+                ):
+                    raise ValueError("report does not match this promotion")
+            except (OSError, ValueError, TypeError, AttributeError):
+                drift.append(f"titan_autonomy_ceiling.{titan}: promotion needs a matching review report")
 for name, said, is_ in checks:
     if said is None:
         drift.append(f"{name}: not declared")

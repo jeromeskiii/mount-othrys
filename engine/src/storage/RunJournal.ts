@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from '
 import { join } from 'node:path'
 import type { VerificationResult, WorkflowPhase } from '../modes/types.js'
 
-export type RunStatus = 'running' | 'completed' | 'intermediate' | 'failed' | 'interrupted'
+export type RunStatus = 'running' | 'completed' | 'intermediate' | 'needs_review' | 'failed' | 'interrupted'
 
 /**
  * Record deletions in flight at once.

@@ -45,5 +45,8 @@
   {"command": "git branch evilbranch", "allowed": false},
   {"command": "git branch --list", "allowed": false},
   {"command": "git branch -u origin/main x", "allowed": false},
-  {"command": "git log --oneline -5", "allowed": true}
+  {"command": "git log --oneline -5", "allowed": true},
+  {"command": "echo \"Run complete\"", "allowed": true},
+  {"command": "echo 3f9a1c2e-0000-4000-8000-abcdefabcdef", "allowed": true},
+  {"command": "echo $HOME", "allowed": false}
 ]

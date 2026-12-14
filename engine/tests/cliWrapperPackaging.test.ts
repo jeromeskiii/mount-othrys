@@ -44,6 +44,18 @@ describe('CLI wrapper packaging (P0-1)', () => {
     expect(script).toContain(declared.replace('./', ''))
   })
 
+  it('passes the read-only survey command through the operator wrapper', () => {
+    const output = execFileSync(wrapper, ['tahrir', '--help'], { encoding: 'utf8' })
+    expect(output).toContain('Survey target checks')
+  })
+
+  it('exposes installation autonomy ceilings through the wrapper', () => {
+    const output = execFileSync(wrapper, ['autonomy', 'status', '--json'], { encoding: 'utf8' })
+    const ceilings = JSON.parse(output) as Record<string, string>
+    expect(ceilings.talos).toBe('autonomous')
+    expect(ceilings.kronos).toBe('autonomous')
+  })
+
   it('exits non-zero naming the build command when the engine is unbuilt', () => {
     // Mirror just the wrapper, so its sibling engine/dist/cli.js is absent.
     const sandbox = mkdtempSync(join(tmpdir(), 'othrys-wrapper-'))

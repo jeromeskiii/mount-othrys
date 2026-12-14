@@ -75,10 +75,11 @@ export OPENAI_API_KEY=sk-...
 |---|---|---|
 | `openai` (default) | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` |
+| `martllm` | `https://api.martllm.com/v1` (OpenAI-compatible) | `MARTLLM_API_KEY` |
 | `humanizer` | a local `llama-server` at `http://127.0.0.1:8080/v1` | none |
 
 Themis follows the selected provider by default, including `provider=anthropic`. Override it
-with `themisBackend=openai`, `anthropic`, `humanizer`, or `codex`. Codex OAuth is available only
+with `themisBackend=openai`, `anthropic`, `martllm`, `humanizer`, or `codex`. Codex OAuth is available only
 for Themis and only when the Codex CLI is installed and logged in:
 
 ```sh
@@ -100,6 +101,22 @@ The `humanizer` provider needs no key, so a local model server works offline:
 export OTHRYS_HUMANIZER_URL=http://127.0.0.1:8080
 export OTHRYS_HUMANIZER_MODEL=<model-name>
 ```
+
+To try MartLLM without changing saved settings, select a current chat model
+from `https://api.martllm.com/v1/models` and run:
+
+```sh
+export MARTLLM_API_KEY=<your-key>
+OTHRYS_PROVIDER=martllm OTHRYS_MARTLLM_MODEL=<vendor/model> \
+  ./bin/mount-othrys ask --titan talos --workdir /path/to/project "answer this"
+```
+
+Or persist `provider=martllm` and `defaultModel=<vendor/model>` with `config set`.
+MartLLM requires an explicit namespaced model; the OpenAI default is not
+silently sent to MartLLM. Themis follows `martllm` unless you explicitly
+configured another `themisBackend`. The key is read from the environment (or
+the engine's `apiKeys.martllm` setting), never printed. These requests incur
+MartLLM charges and send the task content to the model provider.
 
 Settings persist to `<root>/.othrys/config.json`. The engine creates that file with owner-only
 permissions and its directory with owner-only traversal, because it can hold API keys.
@@ -376,16 +393,41 @@ remote coverage and content, and an unavailable or incomplete anchor makes the c
 
 ### 5.4 Continue the same conversation
 
-`run.finished`-style continuation is a journal replay. `runs retry` re-runs a failed or
-interrupted run through the same Titan with the same prompt:
+`run.finished`-style continuation is a journal replay. `runs retry` re-runs a failed,
+interrupted, or review-required run through the same Titan with the same prompt:
 
 ```sh
 ./bin/mount-othrys runs list --workdir /path/to/project
+./bin/mount-othrys runs ruling <run-id> --workdir /path/to/project --json
+./bin/mount-othrys runs audit-sample --workdir /path/to/project --rate 1 --json
 ./bin/mount-othrys runs retry <run-id> --workdir /path/to/project --retries 1
 ```
 
-`runs retry` accepts only `failed` and `interrupted` runs. A `completed` run is already
-finished, and re-running it would produce a second run rather than a continuation.
+`runs retry` rejects `completed` and `intermediate` runs. A retry creates a new run ID;
+it never changes the original record. Each terminal journal record has a separate ruling
+at `<workdir>/.sisyphus/rulings/<run-id>.json`. The ruling records the engine's
+deterministic verdict, check statuses, and hashes of the output and check details. It
+does not store the prompt, answer text, tool arguments, or stderr. It is not an
+independent model assessment or a proof that the answer is correct. `runs clean` removes
+selected journal records but leaves rulings as decision evidence.
+
+`needs_review` means a worker returned structured response text after a tool-policy
+refusal. It is **not a pass**: the CLI exits nonzero and `verification.passed` is false.
+A missing or malformed response remains `failed`; a target check failure remains
+`failed`. No automatic review approval is performed. If a required ruling cannot be
+written, the run fails rather than returning success without a decision record.
+
+`runs audit-sample` selects run IDs by hashing each ID with a random seed. The report
+returns that seed; pass `--seed` to reproduce the same sample. `--rate 1` inspects
+every run. It compares IDs, correlation IDs, verdicts, check hashes, and the saved
+output hash without printing the prompt or response. A missing ruling on a new run,
+an unreadable record, or a mismatch fails the command. Older records without a
+required-ruling marker produce a warning when their ruling is absent. This is a
+read-only operator check, not an automatic monitor or a model quality review.
+If the sample selects no runs, the report says `not_run` and the command exits 2;
+zero evidence never counts as a pass. Both files live in the same account, so an
+attacker who can rewrite the journal and ruling can forge consistency between them.
+Continue to use `audit-verify` to check the separate hash-chained trail and checkpoint.
 
 A planner stops short on purpose. Coeus answers with an interview draft, and the engine
 reports that as an intermediate state rather than a success:
@@ -396,6 +438,108 @@ reports that as an intermediate state rather than a success:
 #   Continue it with: ./bin/mount-othrys coeus continue <draft path>
 ```
 
+### 5.5 Survey and autonomy phases
+
+```sh
+./bin/mount-othrys tahrir --workdir /path/to/project --json
+./bin/mount-othrys ask --autonomy shadow --workdir /path/to/project "inspect the task"
+./bin/mount-othrys ask --autonomy supervised --verify --workdir /path/to/project "fix the bug"
+./bin/mount-othrys autonomy status --json
+./bin/mount-othrys autonomy promotion-check --titan talos --to autonomous --workdir /path/to/project --json
+```
+
+`tahrir` reads the target's build metadata and reports the same checks the
+verifier would discover, executable availability, lockfile names, whether
+`.env` exists, and the number of ruling files. It never runs a build, invokes
+a provider, reads `.env` contents, or prints script bodies. A target with no
+checks exits 2; missing required tools exit 1. The report stays in stdout
+unless the operator saves it.
+
+`--autonomy shadow` records the route and an intermediate ruling without
+starting the Titan or target checks. It exits nonzero and rejects `--verify`
+or `--verify-command` rather than silently ignoring requested checks.
+`--autonomy supervised` requires `--verify` or a `--verify-command`, runs the
+Titan, then requires the real target check to pass. A missing check fails; a
+dry-run cannot satisfy supervision. `runs retry` preserves a recorded phase:
+for a supervised retry, pass the verification options again. Without
+`--autonomy`, the existing autonomous behavior remains unchanged. These
+phases are explicit per-run controls, not automatic promotion or per-Titan
+policy changes. The installation now sets a ceiling for each Titan in
+`.suit/policy.yaml`, checked against the engine's effective map by the
+declaration gate. Target workdir policy files and per-run options cannot
+raise a ceiling. All ceilings initially remain `autonomous` to preserve
+existing behavior. A request above a ceiling fails before worker spawn,
+records an `autonomy_denied` ruling, and exits nonzero; it is never silently
+downgraded. The same runner enforces this for `ask`, `route --execute`, and
+`runs retry`.
+
+`autonomy promotion-check` gathers a read-only target survey, a full ruling
+consistency audit, three clean runs in the current phase, and hash-chain and
+checkpoint checks. It refuses a direct jump from `shadow` to `autonomous`.
+It returns `readyForReview`, not approval: only a reviewed installation
+code/policy change raises a ceiling. The declaration gate requires a reason
+for every ceiling and, when the committed policy already has ceilings, a new
+reason and matching report at `docs/validation/autonomy/<titan>.json` for any
+raise. These local files live under one account; a human must review the
+evidence, because a compromised account can forge it.
+
+### 5.6 Temporary task grants
+
+```sh
+./bin/mount-othrys ask --titan talos --workdir /path/to/project \
+  --grant-tool read --grant-tool edit --grant-write-path src \
+  --grant-reason "update the source module" --grant-ttl-seconds 300 "make the change"
+```
+
+A grant narrows the Python worker's tool list and OS-sandbox write roots for
+that run only. Each granted path must be an existing directory under the
+target workdir and within the Titan's installed scope; symlinks escaping the
+workdir, unrecognized tools, missing reasons, and lifetimes over 600 seconds
+are refused before worker execution. With no `--grant-write-path`, tools have
+no target write root. The sandbox still permits `.sisyphus/` for internal
+worker state, but Python tools receive only the granted write paths.
+`bash` remains subject to the command guard and its own nested sandbox.
+
+The journal records the effective tool names, relative write roots, reason,
+and expiry; the audit trail records grant use. Do not put secrets in the
+reason. The expiry limits worker execution, including retries within the
+same run. `route --execute` accepts the same flags; `route` without
+`--execute` refuses a grant. `runs retry` **never** reuses the old grant:
+provide a fresh reason, tool list, and optional paths. A retry cannot
+widen the original scope. Without grant flags, existing Titan defaults
+remain unchanged.
+
+### 5.7 Out-of-band monitor and escalation inbox
+
+```sh
+# Run once, or keep a separate operator terminal watching:
+./bin/mount-othrys runs monitor --workdir /path/to/project --rate 0.1 --json
+./bin/mount-othrys runs monitor --watch --interval-seconds 30 --workdir /path/to/project
+./bin/mount-othrys runs escalations --workdir /path/to/project --json
+```
+
+The monitor never runs in the worker's critical path. A watch process samples
+completed journal/ruling pairs on each pass using a fresh seed, unless you
+supply `--seed` to reproduce a specific sample. A pass with no eligible
+sample reports `not_run` (exit 2 for a one-shot pass), not success. Evidence
+errors, review-required runs, policy refusals, interruptions, timeouts, and
+long-running tasks produce redacted alerts and
+exit 1 for a one-shot pass. The direct review path does not depend on the
+random sample. A running task must exceed 900 seconds since its last journal
+update to count as stalled; adjust with `--stale-after-seconds`. The monitor
+does not interrupt it. Repeated passes do not duplicate alerts.
+
+The inbox lives under `~/.mount-othrys/escalations/<workdir-key>/`, outside the
+target workdir. If the target contains that inbox (for example, the workdir is
+your home directory), the monitor refuses to run. Alerts contain only the
+run ID, a code, source, and timestamp:
+no prompt, response, stderr, or tool arguments. Inspect a named run and its
+ruling separately before acting. The monitor never changes run status,
+overrides a refusal, approves a promotion, or invokes an LLM judge. It does
+not start automatically; run `--watch` in a separate process or schedule
+one-shot checks in your own job runner. As with local audit checkpoints, an
+attacker controlling the operator account could forge this local inbox.
+
 ---
 
 ## 6. Options
@@ -404,6 +548,11 @@ reports that as an intermediate state rather than a success:
 |---|---|
 | `route <message>` | classify a request and print the Titan; `--json` for machine output |
 | `ask <message>` | route and execute a request |
+| `tahrir --workdir <dir>` | read-only census of planned checks and tool availability |
+| `--autonomy <phase>` | shadow, supervised, or autonomous (default); `ask` and `route --execute` |
+| `autonomy status\|promotion-check` | inspect enforced ceilings or assess promotion evidence without changing policy |
+| `runs monitor [--watch]` | sample evidence and create redacted alerts outside the target |
+| `runs escalations` | list the operator's redacted escalation inbox |
 | `--titan <name>` | force a specific Titan instead of routing |
 | `--workdir <dir>` | the target project directory (default: the current directory) |
 | `--verify` | run the target's build, test, and lint scripts after execution |
@@ -411,8 +560,9 @@ reports that as an intermediate state rather than a success:
 | `--verify-host` | run discovered and custom target checks outside the sandbox; pass `--verify` or `--verify-command`; trusted workdirs only |
 | `--dry-run` | skip Titan execution and run only the requested verification |
 | `--retries <0-3>` | retry transient worker failures |
+| `--worker-budget-seconds <seconds>` | cap aggregate worker and retry time (default 600 seconds); target verification has its own limits |
 | `--json` | emit the result as JSON |
-| `runs list\|show\|retry\|clean` | inspect and manage durable runs |
+| `runs list\|show\|ruling\|audit-sample\|retry\|clean` | inspect runs and sample separate rulings |
 | `audit-verify` | verify the hash-chained audit trail |
 | `config show\|set\|path` | read and write engine settings |
 | `status` | report which Titans and venvs are present |
@@ -602,7 +752,7 @@ remediation hint. It does not install the dependency and does not downgrade to a
 command. Configure the target environment and rerun the canonical check.
 
 **`Refused: executable is not permitted: <exe>`** — the command names something outside the
-allowlist. The allowed executables are `cargo`, `cat`, `git`, `ls`, `make`, `mypy`, `npm`,
+allowlist. The allowed executables are `cargo`, `cat`, `echo`, `git`, `ls`, `make`, `mypy`, `npm`,
 `pnpm`, `pytest`, `python`, `python3`, `rg`, `ruff`, `tsc`, `uv`, and `vitest`.
 
 **`Refused: paths outside the working directory are not permitted`** — the command names an

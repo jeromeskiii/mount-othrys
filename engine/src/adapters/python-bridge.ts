@@ -6,6 +6,7 @@ import { CONTEXT_ENV_VAR, serializeEngineContext } from './engineContext.js'
 import type { TitanRuntimeSettings } from './engineContext.js'
 import { resolveAllowedTools } from '../workflow/tool-guard.js'
 import { resolveWorkerNetworkPolicy } from './workerNetwork.js'
+import { validateTaskGrant } from '../workflow/TaskGrant.js'
 
 export interface PythonBridgeOptions {
   pythonBinary: string
@@ -162,8 +163,8 @@ export function buildTitanInvocation(
   // D-3: pin the worker's tool allowlist. Taken from the registry, never from
   // the request, and always present. The worker treats its absence as
   // "unrestricted", so an omitted variable would re-open the hole without a word.
-  env[ALLOWED_TOOLS_ENV_VAR] = resolveAllowedTools(titan.mode).join(',')
-  env[WRITABLE_PATHS_ENV_VAR] = titan.writablePaths.join(',')
+  env[ALLOWED_TOOLS_ENV_VAR] = (input.taskGrant?.tools ?? resolveAllowedTools(titan.mode)).join(',')
+  env[WRITABLE_PATHS_ENV_VAR] = (input.taskGrant?.writePaths ?? titan.writablePaths).join(',')
   if (input.onToolEvent) env[TOOL_EVENT_STREAM_ENV] = '1'
   if (input.correlationId) {
     env.OTHRYS_CORRELATION_ID = input.correlationId
@@ -180,6 +181,10 @@ export async function spawnPythonTitan(
   apiKeys: Record<string, string>,
   runtimeSettings: TitanRuntimeSettings = {},
 ): Promise<TitanOutput> {
+  if (input.taskGrant) {
+    if (!input.workdir) throw new Error('Task grant requires an explicit workdir')
+    input = { ...input, taskGrant: await validateTaskGrant(input.taskGrant, titan, input.workdir) }
+  }
   const { pythonBin, args, env, cwd } = buildTitanInvocation(
     titan,
     input,
@@ -188,7 +193,10 @@ export async function spawnPythonTitan(
     apiKeys,
     runtimeSettings,
   )
-  const timeoutMs = Math.max(1, Math.floor((runtimeSettings.timeoutSeconds ?? 600) * 1000))
+  const timeoutMs = Math.max(1, Math.min(
+    Math.floor((runtimeSettings.timeoutSeconds ?? 600) * 1000),
+    input.taskGrant ? Date.parse(input.taskGrant.expiresAt) - Date.now() : Infinity,
+  ))
   const sandboxPython = process.env.OTHRYS_PYTHON ?? 'python3'
   const workerNetwork = resolveWorkerNetworkPolicy()
   const sandboxArgs = [
@@ -202,7 +210,10 @@ export async function spawnPythonTitan(
     // the worker off the network.
     sandboxArgs.push('--allow-network')
   }
-  for (const path of titan.writablePaths) sandboxArgs.push('--write-path', path)
+  const writeRoots = input.taskGrant
+    ? [...new Set([...input.taskGrant.writePaths, '.sisyphus/'])]
+    : titan.writablePaths
+  for (const path of writeRoots) sandboxArgs.push('--write-path', path)
   for (const name of Object.keys(env)) sandboxArgs.push('--pass-env', name)
   sandboxArgs.push('--', pythonBin, ...args)
   const sandboxEnv = {
@@ -228,7 +239,7 @@ export async function spawnPythonTitan(
     const timeoutHandle = setTimeout(() => {
       timedOut = true
       killProcessTree(proc.pid, proc)
-    }, timeoutMs + 5_000)
+    }, input.taskGrant ? timeoutMs : timeoutMs + 5_000)
 
     const abort = (): void => {
       cancelled = true
@@ -318,6 +329,21 @@ export async function spawnPythonTitan(
           return
         }
 
+        // Talos exits 2 after a refused tool call, even if it later produces
+        // text. Keep the policy failure, but expose a distinct non-success
+        // outcome when the worker supplied a structured final answer.
+        const review = exitCode === 2 ? policyRefusalWithResponse(stdout) : undefined
+        if (review) {
+          finish({
+            output: review.response,
+            metadata: { mode: titan.mode, exitCode, stderr: stderr.trim(), error: review.reason },
+            passed: false,
+            status: 'needs_review',
+            checks: [{ name: 'policy', passed: false, status: 'failed', detail: review.reason }],
+          })
+          return
+        }
+
         finish({
           output: stdout.trim() || `Titan failed (exit code ${exitCode})`,
           metadata: { mode: titan.mode, exitCode, stderr: stderr.trim() },
@@ -381,8 +407,9 @@ export async function spawnPythonTitan(
               output: typeof parsed.output === 'string' ? parsed.output : String(output),
               metadata: (parsed.metadata as Record<string, unknown> | undefined) ?? { mode: titan.mode },
               passed: parsed.passed !== false,
-              status: parsed.status === 'completed' || parsed.status === 'intermediate' || parsed.status === 'failed'
-                ? parsed.status as 'completed' | 'intermediate' | 'failed'
+              status: parsed.status === 'completed' || parsed.status === 'intermediate'
+                || parsed.status === 'needs_review' || parsed.status === 'failed'
+                ? parsed.status as 'completed' | 'intermediate' | 'needs_review' | 'failed'
                 : (parsed.passed === false ? 'failed' : 'completed'),
               checks: Array.isArray(parsed.checks) ? parsed.checks as TitanOutput['checks'] : [],
             })
@@ -441,6 +468,21 @@ export async function spawnPythonTitan(
       stderr += `${line}\n`
     }
   })
+}
+
+function policyRefusalWithResponse(stdout: string): { reason: string; response: string } | undefined {
+  try {
+    const parsed: unknown = JSON.parse(stdout.trim())
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    const worker = parsed as Record<string, unknown>
+    if (worker.status !== 'failed' || worker.passed !== false) return undefined
+    const reason = worker.error
+    const response = firstTextField(worker, ['summary', 'output', 'message'])
+    if (typeof reason !== 'string' || !reason.startsWith('Refused:') || !response) return undefined
+    return { reason, response }
+  } catch {
+    return undefined
+  }
 }
 
 function killProcessTree(pid: number | undefined, proc: ReturnType<typeof spawn>): void {

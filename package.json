@@ -8,6 +8,7 @@
     "build": "make build",
     "selfcheck": "bash scripts/selfcheck.sh",
     "smoke": "bash scripts/smoke.sh",
+    "verify:run": "bash scripts/verify-live-run.sh",
     "trials": "npm run trials --prefix engine"
   }
 }

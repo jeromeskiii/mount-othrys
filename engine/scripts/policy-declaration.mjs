@@ -11,7 +11,12 @@
  */
 import { EFFECTIVE_COMMAND_POLICY } from '../dist/workflow/tool-guard.js'
 import { EFFECTIVE_TITAN_SCOPES } from '../dist/modes/registry.js'
+import { TITAN_AUTONOMY_CEILINGS } from '../dist/workflow/AutonomyPolicy.js'
 
 process.stdout.write(
-  `${JSON.stringify({ commandPolicy: EFFECTIVE_COMMAND_POLICY, titanScopes: EFFECTIVE_TITAN_SCOPES }, null, 2)}\n`,
+  `${JSON.stringify({
+    commandPolicy: EFFECTIVE_COMMAND_POLICY,
+    titanScopes: EFFECTIVE_TITAN_SCOPES,
+    titanAutonomyCeilings: TITAN_AUTONOMY_CEILINGS,
+  }, null, 2)}\n`,
 )

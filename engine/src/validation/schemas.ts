@@ -97,5 +97,5 @@ export const WorkflowResultSchema = z.object({
   output: z.string(),
   metadata: z.record(z.string(), z.unknown()),
   verification: VerificationResultSchema,
-  status: z.enum(['completed', 'intermediate', 'failed']),
+  status: z.enum(['completed', 'intermediate', 'needs_review', 'failed']),
 })

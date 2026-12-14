@@ -8,10 +8,35 @@
 # This policy may only narrow what the code already enforces.
 version: othrys-policy-v1
 
+# Installation ceilings. Targets and worker prompts cannot raise these.
+# Match the engine's effective map; a change requires a reviewed code/policy
+# update and fresh survey and audit evidence. The initial values preserve
+# existing execution behavior.
+titan_autonomy_ceiling:
+  atlas: autonomous
+  coeus: autonomous
+  heracles: autonomous
+  iapetus: autonomous
+  kronos: autonomous
+  talos: autonomous
+  themis: autonomous
+
+# Record the rationale with each ceiling. A reviewed promotion must update
+# this line and attach a successful autonomy promotion-check report.
+titan_autonomy_change_reason:
+  atlas: initial compatibility
+  coeus: initial compatibility
+  heracles: initial compatibility
+  iapetus: initial compatibility
+  kronos: initial compatibility
+  talos: initial compatibility
+  themis: initial compatibility
+
 # The executables a worker command may name. Anything else is refused.
 allowed_executables:
   - cargo
   - cat
+  - echo
   - git
   - ls
   - make

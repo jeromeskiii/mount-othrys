@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WorkflowRunner, boundForJournal } from '../src/workflow/runner'
+import { WorkflowRunner, boundForJournal, workflowSucceeded } from '../src/workflow/runner'
 import { TitanMode } from '../src/modes/types'
 import type { TitanAdapter, TitanInput, TitanOutput } from '../src/adapters/types'
 
@@ -80,6 +80,36 @@ describe('permanent failures do not retry', () => {
       expect(await attemptsFor(detail)).toBe(1)
     })
   }
+})
+
+describe('aggregate worker budget', () => {
+  // gstack-timing-ok: the 50ms budget is the behavior under test, not a perf bound.
+  it('cancels a running worker instead of treating a late answer as success', async () => {
+    const adapter: TitanAdapter = {
+      name: 'Slow Talos', mode: TitanMode.TALOS,
+      async execute(input: TitanInput): Promise<TitanOutput> {
+        await new Promise<void>(resolve => input.signal?.addEventListener('abort', () => resolve(), { once: true }))
+        return { output: 'late answer', metadata: {}, passed: true, status: 'completed', checks: [] }
+      },
+    }
+    const runner = new WorkflowRunner(new Map([[TitanMode.TALOS, adapter]]), { rootDir: process.cwd() })
+    const result = await runner.run('probe', { rootDir: process.cwd(), maxWorkerSeconds: 0.05 })
+    expect(result.status).toBe('failed')
+    expect(result.metadata.workerBudgetExceeded).toBe(true)
+    expect(workflowSucceeded(result)).toBe(false)
+  })
+
+  // gstack-timing-ok: same 50ms budget drives the retry-delay cancellation.
+  it('bounds retry delays with the same budget rather than resetting the clock', async () => {
+    const adapter = new CountingAdapter('openai.RateLimitError: 429 Too Many Requests')
+    const runner = new WorkflowRunner(new Map([[TitanMode.TALOS, adapter]]), { rootDir: process.cwd() })
+    const result = await runner.run('probe', {
+      rootDir: process.cwd(), maxAttempts: 4, retryDelayMs: 1_000, maxWorkerSeconds: 0.05,
+    })
+    expect(adapter.calls).toBe(1)
+    expect(result.metadata.workerBudgetExceeded).toBe(true)
+    expect(result.status).toBe('failed')
+  })
 })
 
 describe('journal output bound', () => {

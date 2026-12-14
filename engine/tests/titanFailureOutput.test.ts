@@ -56,4 +56,34 @@ describe('titan failure output (D-4)', () => {
     expect(result.checks[0]?.detail).toBe('RuntimeError: boom')
     expect(result.checks[0]?.detail).not.toContain('Traceback')
   })
+
+  it('distinguishes a structured refusal with response text without approving it', async () => {
+    const script = join(sandbox, 'refuse.sh')
+    writeFileSync(script, '#!/bin/sh\nprintf \'%s\\n\' \'{"status":"failed","passed":false,"summary":"the answer","error":"Refused: shell syntax is not permitted"}\'\nexit 2\n')
+    chmodSync(script, 0o755)
+    const result = await spawnPythonTitan(
+      { ...TITAN_REGISTRY.talos, pythonBinary: script },
+      { prompt: 'probe', workdir: sandbox },
+      '/repo', {}, {},
+    )
+    expect(result).toMatchObject({
+      output: 'the answer',
+      status: 'needs_review',
+      passed: false,
+      checks: [{ name: 'policy', passed: false, detail: 'Refused: shell syntax is not permitted' }],
+    })
+  })
+
+  it('keeps malformed or empty-answer refusals failed', async () => {
+    const script = join(sandbox, 'empty-refusal.sh')
+    writeFileSync(script, '#!/bin/sh\nprintf \'%s\\n\' \'{"status":"failed","passed":false,"error":"Refused: shell syntax is not permitted"}\'\nexit 2\n')
+    chmodSync(script, 0o755)
+    const result = await spawnPythonTitan(
+      { ...TITAN_REGISTRY.talos, pythonBinary: script },
+      { prompt: 'probe', workdir: sandbox },
+      '/repo', {}, {},
+    )
+    expect(result.passed).toBe(false)
+    expect(result.status).not.toBe('needs_review')
+  })
 })

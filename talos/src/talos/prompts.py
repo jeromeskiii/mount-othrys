@@ -72,6 +72,7 @@ Explain how or why code works using file content, not speculation.
 
 Rules:
 - Search and read the relevant files.
+- Call the bash tool with one plain command: no pipes, semicolons, ampersands, redirects, or $ expansions. Use the list_dir and read tools for file browsing.
 - Cite file paths and snippets.
 - Avoid speculation.
 - Keep explanations concise.
@@ -84,6 +85,7 @@ Review the codebase before proposing a change.
 
 Rules:
 - Inspect relevant files to learn current patterns.
+- Call the bash tool with one plain command: no pipes, semicolons, ampersands, redirects, or $ expansions. Use the list_dir and read tools for file browsing.
 - Outline the approach before editing.
 - If the scope is large, ask the user whether to proceed with all steps or a subset.
 - Match existing repository style.

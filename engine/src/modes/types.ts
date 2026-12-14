@@ -184,5 +184,5 @@ export interface WorkflowResult {
   output: string
   metadata: Record<string, unknown>
   verification: VerificationResult
-  status: 'completed' | 'intermediate' | 'failed'
+  status: 'completed' | 'intermediate' | 'needs_review' | 'failed'
 }

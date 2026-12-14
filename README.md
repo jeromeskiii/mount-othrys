@@ -215,6 +215,13 @@ the prose-rewriting `HumanizerProvider`.
 # Check system status
 ./bin/mount-othrys status
 
+# Survey checks and tool availability without running target code
+./bin/mount-othrys tahrir --workdir <project>
+
+# Optional MartLLM backend for one invocation (key stays in your environment)
+MARTLLM_API_KEY=... OTHRYS_PROVIDER=martllm OTHRYS_MARTLLM_MODEL=<vendor/model> \
+  ./bin/mount-othrys ask --titan talos --workdir <project> "answer this"
+
 # List available Titans
 ./bin/mount-othrys titan --list
 
@@ -223,6 +230,21 @@ the prose-rewriting `HumanizerProvider`.
 
 # Explicitly opt in before target project build, test, or lint scripts can run.
 ./bin/mount-othrys ask --verify "fix the auth bug" --workdir <project>
+
+# Route without execution, or require target checks before completion
+./bin/mount-othrys ask --autonomy shadow "inspect the task" --workdir <project>
+./bin/mount-othrys ask --autonomy supervised --verify "fix the auth bug" --workdir <project>
+./bin/mount-othrys autonomy status
+./bin/mount-othrys autonomy promotion-check --titan talos --to autonomous --workdir <project>
+
+# In a separate terminal: sample completed runs and escalate policy refusals
+./bin/mount-othrys runs monitor --watch --workdir <project> --rate 0.1
+./bin/mount-othrys runs escalations --workdir <project>
+
+# Narrow one Talos run to named tools and an existing write directory
+./bin/mount-othrys ask --titan talos --workdir <project> \
+  --grant-tool read --grant-tool write --grant-write-path src \
+  --grant-reason "edit source for this task" --grant-ttl-seconds 300 "update the module"
 
 # Add specific validation commands on polyglot targets (Cargo, Make, npm).
 # Discovered target checks still run too.
@@ -237,12 +259,38 @@ the prose-rewriting `HumanizerProvider`.
 # Inspect, replay, or clean durable local runs
 ./bin/mount-othrys runs list --workdir <project>
 ./bin/mount-othrys runs show <run-id> --workdir <project>
+./bin/mount-othrys runs ruling <run-id> --workdir <project>
+./bin/mount-othrys runs audit-sample --workdir <project> --rate 1
 ./bin/mount-othrys runs retry <run-id> --workdir <project> --retries 1
 ./bin/mount-othrys runs clean --status failed --workdir <project>
 
 # Opt into up to three transient worker retries
 ./bin/mount-othrys ask "inspect the project" --retries 2
+./bin/mount-othrys ask "inspect the project" --worker-budget-seconds 120
 ```
+
+Each terminal run carries a separate redacted ruling in `.sisyphus/rulings/`.
+A worker response after a policy refusal has `status: needs_review`: it still
+fails verification and exits nonzero. The worker budget covers execution and
+retries, not optional target verification.
+`--autonomy` is a per-run opt-in: `shadow` launches no worker or target checks
+and exits nonzero with an intermediate result; `supervised` requires a requested
+target check to pass. The default `autonomous` mode keeps existing behavior.
+The engine also enforces version-controlled, per-Titan ceilings declared in
+`.suit/policy.yaml`; a target workdir cannot raise them. Initial ceilings are
+`autonomous` for compatibility. Raising one needs a new policy reason and a
+matching promotion-check report in `docs/validation/autonomy/` for review.
+The check gathers survey, run, ruling, and checkpoint evidence but never
+changes a ceiling.
+`tahrir` reports the verifier's planned checks and tool availability without
+running them; it does not grant or promote autonomy.
+Task grants only narrow a Titan's installed tool and write scope. They expire
+within 10 minutes and never carry over to retries; reauthorize the same or a
+smaller scope with fresh `--grant-*` flags on `runs retry`.
+The optional monitor runs outside worker execution. It samples journal/ruling
+consistency and flags review-required, interrupted, timed-out, and
+stalled runs without granting approval or changing rulings. It saves redacted alerts in the operator's home
+directory, not the target project.
 
 Verification checks expose `status` as `passed`, `failed`, `blocked`, or `skipped`.
 `blocked` means a canonical target check could not run because required tooling was
@@ -310,6 +358,10 @@ continues it.
 npm run selfcheck
 npm run smoke
 npm run trials
+
+# Two fresh-nonce tasks through the real CLI, checked against the response,
+# the run journal, the audit trail, and the repository state
+npm run verify:run
 
 # Run all tests and type checks across all packages
 make check

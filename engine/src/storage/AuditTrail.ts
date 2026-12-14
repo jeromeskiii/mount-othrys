@@ -278,6 +278,8 @@ export const AUDIT_ACTIONS = {
   runStarted: 'run.started',
   runCompleted: 'run.completed',
   runFailed: 'run.failed',
+  runReviewRequired: 'run.review_required',
+  taskGrantApplied: 'run.task_grant_applied',
 } as const
 
 /** The operator names the engine records. */

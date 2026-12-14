@@ -6,9 +6,15 @@ import { EventBus } from '../engine/EventBus.js'
 import { runVerifications } from './verifier.js'
 import { createRunId } from '../storage/RunJournal.js'
 import type { RunJournal } from '../storage/RunJournal.js'
+import { createRuling, FileRulingRegister } from '../storage/RulingRegister.js'
 import { AUDIT_ACTIONS, AUDIT_OPERATORS } from '../storage/AuditTrail.js'
 import type { AuditTrail } from '../storage/AuditTrail.js'
 import { discoverSkills, SkillRegistry, workdirSkillsTrusted } from '../skills/index.js'
+import { autonomyAllowed, TITAN_AUTONOMY_CEILINGS } from './AutonomyPolicy.js'
+import type { TitanMode } from '../modes/types.js'
+import { validateTaskGrant, type TaskGrant } from './TaskGrant.js'
+
+export type AutonomyPhase = 'shadow' | 'supervised' | 'autonomous'
 
 export interface WorkflowRunnerOptions {
   workdir?: string
@@ -16,6 +22,12 @@ export interface WorkflowRunnerOptions {
   verifyCommands?: string[]
   verifyHost?: boolean
   dryRun?: boolean
+  autonomyPhase?: AutonomyPhase
+  taskGrant?: TaskGrant
+  /** Retry must not widen the prior task grant. */
+  retryGrantScope?: Pick<TaskGrant, 'tools' | 'writePaths'>
+  /** Constructor-only installation policy; run() never accepts an override. */
+  autonomyCeilings?: Readonly<Record<TitanMode, AutonomyPhase>>
   session?: string
   titanOverride?: string
   correlationId?: string
@@ -25,11 +37,14 @@ export interface WorkflowRunnerOptions {
   router?: Router
   eventBus?: EventBus
   journal?: RunJournal
+  rulings?: FileRulingRegister
   auditTrail?: AuditTrail
   operator?: string
   signal?: AbortSignal
   maxAttempts?: number
   retryDelayMs?: number
+  /** Aggregate worker/retry wall-clock budget, excluding target verification. */
+  maxWorkerSeconds?: number
 }
 
 export class WorkflowRunner {
@@ -37,16 +52,20 @@ export class WorkflowRunner {
   private router: Router
   private eventBus?: EventBus
   private journal?: RunJournal
+  private rulings?: FileRulingRegister
   private auditTrail?: AuditTrail
   private operator: string
+  private readonly autonomyCeilings: Readonly<Record<TitanMode, AutonomyPhase>>
 
   constructor(adapters: Map<string, TitanAdapter>, options: WorkflowRunnerOptions) {
     this.adapters = adapters
     this.router = options.router ?? new Router()
     this.eventBus = options.eventBus
     this.journal = options.journal
+    this.rulings = options.rulings ?? (options.journal && options.workdir ? new FileRulingRegister(options.workdir) : undefined)
     this.auditTrail = options.auditTrail
     this.operator = options.operator ?? AUDIT_OPERATORS.cli
+    this.autonomyCeilings = Object.freeze({ ...(options.autonomyCeilings ?? TITAN_AUTONOMY_CEILINGS) })
   }
 
   async run(message: string, options: WorkflowRunnerOptions): Promise<WorkflowResult> {
@@ -63,6 +82,11 @@ export class WorkflowRunner {
 
     const runId = this.journal ? createRunId() : undefined
     const correlationId = options.correlationId ?? (runId ? `corr_${runId}` : `corr_${Date.now()}`)
+    const autonomyPhase = options.autonomyPhase ?? 'autonomous'
+    if (!['shadow', 'supervised', 'autonomous'].includes(autonomyPhase)) {
+      throw new Error(`Invalid autonomy phase: ${autonomyPhase}`)
+    }
+    const shouldVerify = Boolean(options.verifyTarget || (options.verifyCommands && options.verifyCommands.length > 0))
     try {
       if (this.journal && runId) {
         await this.journal.start({
@@ -79,13 +103,85 @@ export class WorkflowRunner {
       }
       await this.audit(runId, AUDIT_ACTIONS.runStarted, routeResult.mode, correlationId)
 
+      const ceiling = this.autonomyCeilings[routeResult.mode]
+      const autonomyProblem = !ceiling
+        ? `No autonomy ceiling for ${routeResult.mode}`
+        : !autonomyAllowed(autonomyPhase, ceiling)
+          ? `Autonomy ${autonomyPhase} exceeds ${routeResult.mode} ceiling ${ceiling}`
+          : undefined
+      const supervisionProblem = autonomyPhase === 'supervised'
+        ? options.dryRun ? 'Supervised mode cannot skip Titan execution'
+          : !shouldVerify || !options.workdir ? 'Supervised mode requires target verification'
+            : undefined
+        : autonomyPhase === 'shadow' && (shouldVerify || options.verifyHost)
+          ? 'Shadow mode cannot run target checks'
+          : undefined
+      let effectiveGrant: Awaited<ReturnType<typeof validateTaskGrant>> | undefined
+      let grantProblem: string | undefined
+      if (options.taskGrant) {
+        if (autonomyPhase === 'shadow' || options.dryRun || !options.workdir) {
+          grantProblem = 'Task grant requires an executing run with an explicit workdir'
+        } else {
+          try {
+            effectiveGrant = await validateTaskGrant(options.taskGrant, routeResult.config, options.workdir)
+            if (options.retryGrantScope) {
+              const priorTools = new Set(options.retryGrantScope.tools)
+              const priorPaths = new Set(options.retryGrantScope.writePaths)
+              if (effectiveGrant.tools.some(tool => !priorTools.has(tool))
+                || effectiveGrant.writePaths.some(path => !priorPaths.has(path))) {
+                grantProblem = 'Retry grant cannot widen the original task scope'
+              }
+            }
+          } catch (error) {
+            grantProblem = error instanceof Error ? error.message : 'Invalid task grant'
+          }
+        }
+      } else if (options.retryGrantScope) {
+        grantProblem = 'Retry needs a fresh task grant'
+      }
+      if (autonomyPhase === 'shadow' || supervisionProblem || autonomyProblem || grantProblem) {
+        const shadow = autonomyPhase === 'shadow' && !supervisionProblem && !autonomyProblem
+          && !grantProblem
+        const detail = autonomyProblem ?? supervisionProblem ?? grantProblem ?? 'Shadow mode: no Titan or target commands ran'
+        const result: WorkflowResult = {
+          mode: routeResult.mode,
+          phase,
+          output: detail,
+          metadata: {
+            reason: routeResult.reason, correlationId, autonomyPhase, autonomyCeiling: ceiling ?? null,
+            ...(runId ? { runId } : {}),
+          },
+          status: shadow ? 'intermediate' : 'failed',
+          verification: {
+            passed: false,
+            checks: [{
+              name: autonomyProblem ? 'autonomy' : grantProblem ? 'task-grant' : shadow ? 'shadow' : 'supervision',
+              passed: false,
+              status: shadow ? 'skipped' : 'failed',
+              detail,
+            }],
+          },
+        }
+        await this.finishJournal(runId, result, correlationId)
+        this.eventBus?.emit('phase:complete', { phase, mode: routeResult.mode, output: result.output })
+        this.eventBus?.emit('workflow:complete', { result })
+        return result
+      }
+      if (effectiveGrant) {
+        await this.audit(runId, AUDIT_ACTIONS.taskGrantApplied, routeResult.mode, correlationId)
+      }
+
       const adapter = this.adapters.get(routeResult.mode) ?? this.adapters.get(String(routeResult.mode))
       if (!adapter) {
         const result: WorkflowResult = {
           mode: routeResult.mode,
           phase: WorkflowPhase.ROUTE,
           output: `No adapter found for mode: ${routeResult.mode}`,
-          metadata: { reason: routeResult.reason, error: 'missing_adapter', correlationId, ...(runId ? { runId } : {}) },
+          metadata: {
+            reason: routeResult.reason, error: 'missing_adapter', correlationId, autonomyPhase,
+            autonomyCeiling: ceiling ?? null,
+            ...(runId ? { runId } : {}),
+          },
           status: 'failed',
           verification: {
             passed: false,
@@ -119,12 +215,25 @@ export class WorkflowRunner {
         ? `${routeResult.config.systemPrompt}\n\n---\n\n${skillPrompt}`
         : routeResult.config.systemPrompt
 
+      const budgetSeconds = Math.min(
+        options.maxWorkerSeconds ?? 600,
+        effectiveGrant ? (Date.parse(effectiveGrant.expiresAt) - Date.now()) / 1000 : Infinity,
+      )
+      if (!Number.isFinite(budgetSeconds) || budgetSeconds <= 0) {
+        throw new Error('maxWorkerSeconds must be a positive number')
+      }
+      const budgetSignal = AbortSignal.timeout(Math.ceil(budgetSeconds * 1_000))
+      const workerSignal = options.signal
+        ? AbortSignal.any([options.signal, budgetSignal])
+        : budgetSignal
+
       const input: TitanInput = {
         prompt: message,
         workdir: options.workdir,
         session: options.session,
-        signal: options.signal,
+        signal: workerSignal,
         correlationId,
+        ...(effectiveGrant ? { taskGrant: effectiveGrant } : {}),
         context: {
           systemPrompt: effectiveSystemPrompt,
           mode: routeResult.mode,
@@ -160,10 +269,20 @@ export class WorkflowRunner {
         let attempts = 0
         do {
           attempts += 1
+          if (workerSignal.aborted) {
+            result = {
+              output: 'Titan run cancelled',
+              metadata: { cancelled: true },
+              passed: false,
+              status: 'failed',
+              checks: [{ name: 'cancelled', passed: false, detail: 'Worker budget or caller cancellation' }],
+            }
+            break
+          }
           result = await adapter.execute(input)
-          if (result.passed || attempts >= maxAttempts || !isRetryable(result) || options.signal?.aborted) break
-          await waitForRetry(retryDelayMs, options.signal)
-        } while (!options.signal?.aborted)
+          if (result.passed || attempts >= maxAttempts || !isRetryable(result) || workerSignal.aborted) break
+          await waitForRetry(retryDelayMs, workerSignal)
+        } while (!workerSignal.aborted)
 
         result = {
           ...result,
@@ -174,14 +293,21 @@ export class WorkflowRunner {
         ...result,
         checks: normalizeVerificationChecks(result.checks),
       }
-      if (options.signal?.aborted && !result.metadata.cancelled) {
+      if (workerSignal.aborted) {
         result = {
           ...result,
-          output: 'Titan run cancelled',
-          metadata: { ...result.metadata, cancelled: true },
+          output: budgetSignal.aborted && !options.signal?.aborted ? 'Worker budget exceeded' : 'Titan run cancelled',
+          metadata: {
+            ...result.metadata,
+            cancelled: true,
+            ...(budgetSignal.aborted && !options.signal?.aborted ? { workerBudgetExceeded: true } : {}),
+          },
           passed: false,
           status: 'failed',
-          checks: [{ name: 'cancelled', passed: false, status: 'failed', detail: 'Titan run cancelled' }],
+          checks: [{
+            name: 'cancelled', passed: false, status: 'failed',
+            detail: budgetSignal.aborted && !options.signal?.aborted ? 'Worker budget exceeded' : 'Titan run cancelled',
+          }],
         }
       }
       this.eventBus?.emit('phase:complete', { phase, mode: routeResult.mode, output: result.output })
@@ -191,7 +317,6 @@ export class WorkflowRunner {
         checks: result.checks,
       }
       let targetVerificationFailed = false
-      const shouldVerify = Boolean(options.verifyTarget || (options.verifyCommands && options.verifyCommands.length > 0))
       if (shouldVerify && options.workdir && !result.metadata.cancelled) {
         this.eventBus?.emit('verification:start', { mode: routeResult.mode })
         const customCommands = options.verifyCommands?.map((command, index) => ({
@@ -219,7 +344,16 @@ export class WorkflowRunner {
         mode: routeResult.mode,
         phase,
         output: result.output,
-        metadata: { ...result.metadata, reason: routeResult.reason, correlationId, ...(runId ? { runId } : {}) },
+        metadata: {
+          ...result.metadata,
+          reason: routeResult.reason,
+          correlationId,
+          autonomyPhase,
+          autonomyCeiling: ceiling,
+          ...(effectiveGrant ? { taskGrant: effectiveGrant } : {}),
+          ...(runId ? { runId } : {}),
+          ...(targetVerificationFailed ? { targetVerificationFailed: true } : {}),
+        },
         verification,
         status: targetVerificationFailed ? 'failed' : (result.status ?? (verification.passed ? 'completed' : 'failed')),
       }
@@ -269,15 +403,19 @@ export class WorkflowRunner {
     await this.journal.complete(runId, {
       status: result.status,
       output: boundForJournal(result.output),
-      metadata: result.metadata,
+      metadata: { ...result.metadata, rulingRequired: Boolean(this.rulings) },
       verification: result.verification,
-      ...(result.status === 'failed'
+      ...(result.status === 'failed' || result.status === 'needs_review'
         ? { error: String(result.metadata.error ?? result.output).slice(0, 1_000) }
         : {}),
     })
+    // Persist a separate ruling for each terminal run. If persistence fails,
+    // run() marks the journal failed rather than returning success.
+    await this.rulings?.record(createRuling(runId, result, boundForJournal(result.output)))
     await this.audit(
       runId,
-      result.status === 'failed' ? AUDIT_ACTIONS.runFailed : AUDIT_ACTIONS.runCompleted,
+      result.status === 'needs_review' ? AUDIT_ACTIONS.runReviewRequired
+        : result.status === 'failed' ? AUDIT_ACTIONS.runFailed : AUDIT_ACTIONS.runCompleted,
       result.mode,
       correlationId,
     )
@@ -310,9 +448,9 @@ function normalizeVerificationChecks(checks: VerificationCheck[]): VerificationC
 
 /** A requested providerless dry-run succeeds as a workflow, not as verification. */
 export function workflowSucceeded(result: WorkflowResult): boolean {
+  if (result.status !== 'completed') return false
   if (result.verification.passed) return true
   return result.metadata.dryRun === true
-    && result.status !== 'failed'
     && result.verification.checks.every(check => check.passed || check.status === 'skipped')
 }
 

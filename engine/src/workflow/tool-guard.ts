@@ -24,7 +24,7 @@ const BLOCKED_PATH_PATTERNS = [
 ]
 
 const ALLOWED_EXECUTABLES = new Set([
-  'cargo', 'cat', 'git', 'ls', 'make', 'mypy', 'npm', 'pnpm', 'pytest', 'python', 'python3', 'rg', 'ruff', 'tsc', 'uv', 'vitest',
+  'cargo', 'cat', 'echo', 'git', 'ls', 'make', 'mypy', 'npm', 'pnpm', 'pytest', 'python', 'python3', 'rg', 'ruff', 'tsc', 'uv', 'vitest',
 ])
 const READ_ONLY_GIT_COMMANDS = new Set(['blame', 'diff', 'grep', 'log', 'ls-files', 'rev-parse', 'show', 'status'])
 const GIT_MUTATING_FLAGS = new Set([

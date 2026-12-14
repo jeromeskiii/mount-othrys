@@ -3,9 +3,15 @@
 import { resolve } from 'node:path'
 import { Command } from 'commander'
 import { TITAN_REGISTRY, UnknownTitanError, getTitan, listTitans } from './modes/registry.js'
-import { TitanMode } from './modes/types.js'
+import { PYTHON_TOOLS, TitanMode, type PythonTool } from './modes/types.js'
 import { route } from './router.js'
-import { WorkflowRunner, workflowSucceeded } from './workflow/runner.js'
+import { WorkflowRunner, workflowSucceeded, type AutonomyPhase } from './workflow/runner.js'
+import { surveyTarget } from './workflow/TargetSurvey.js'
+import { assertInstallationAutonomyPolicy, TITAN_AUTONOMY_CEILINGS } from './workflow/AutonomyPolicy.js'
+import { checkPromotionReadiness } from './workflow/PromotionReadiness.js'
+import { listEscalations, monitorRunEvidence } from './workflow/RunMonitor.js'
+import { setTimeout as wait } from 'node:timers/promises'
+import type { TaskGrant } from './workflow/TaskGrant.js'
 import { renderProgress } from './workflow/progress.js'
 import { PythonTitanAdapter } from './adapters/python-adapter.js'
 import { ThemisAdapter } from './adapters/themis-adapter.js'
@@ -20,6 +26,8 @@ import {
   writeConfigFile,
 } from './config.js'
 import { FileRunJournal } from './storage/RunJournal.js'
+import { FileRulingRegister } from './storage/RulingRegister.js'
+import { sampleRunEvidence } from './workflow/ShadowAudit.js'
 import { AuditTrail } from './storage/AuditTrail.js'
 import { AuditCheckpoint, checkpointsEnabled } from './storage/AuditCheckpoint.js'
 import { S3AuditAnchor } from './storage/S3AuditAnchor.js'
@@ -31,6 +39,67 @@ program
   .description('Mount Othrys: Unified Titan Intelligence')
   .version('0.1.0')
 
+const autonomyCmd = program
+  .command('autonomy')
+  .description('Inspect installation-enforced autonomy ceilings and promotion evidence')
+
+autonomyCmd
+  .command('status')
+  .description('Show installation-enforced Titan autonomy ceilings')
+  .option('--json', 'output as JSON')
+  .action((opts: { json?: boolean }) => {
+    assertInstallationAutonomyPolicy(loadConfig().rootDir)
+    if (opts.json) console.log(JSON.stringify(TITAN_AUTONOMY_CEILINGS, null, 2))
+    else for (const [titan, ceiling] of Object.entries(TITAN_AUTONOMY_CEILINGS)) {
+      console.log(`${titan}: ${ceiling}`)
+    }
+  })
+
+autonomyCmd
+  .command('promotion-check')
+  .description('Check survey and audit evidence before a reviewed policy promotion')
+  .requiredOption('--titan <name>', 'Titan whose ceiling would change')
+  .requiredOption('--to <phase>', 'proposed ceiling: supervised or autonomous')
+  .option('--workdir <dir>', 'target working directory', '.')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { titan: string; to: string; workdir?: string; json?: boolean }) => {
+    assertInstallationAutonomyPolicy(loadConfig().rootDir)
+    const titan = getTitan(opts.titan).mode
+    if (opts.to !== 'supervised' && opts.to !== 'autonomous') {
+      throw new Error('--to accepts supervised or autonomous')
+    }
+    const result = await checkPromotionReadiness(titan, opts.to, resolveWorkdir(opts.workdir))
+    if (opts.json) console.log(JSON.stringify(result, null, 2))
+    else {
+      console.log(`${result.titan}: ${result.currentCeiling} → ${result.proposedCeiling}`)
+      console.log(`Evidence: ${result.cleanRuns} clean runs, survey ${result.surveyStatus}, audit ${result.evidenceStatus}`)
+      for (const blocker of result.blockers) console.log(`Blocker: ${blocker}`)
+      console.log(result.readyForReview ? 'READY FOR HUMAN REVIEW (no policy changed)' : 'NOT READY')
+    }
+    if (!result.readyForReview) process.exitCode = 1
+  })
+
+program
+  .command('tahrir')
+  .description('Survey target checks, tooling, and config names without executing target code')
+  .option('--workdir <dir>', 'target working directory', '.')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { workdir?: string; json?: boolean }) => {
+    const report = await surveyTarget(resolveWorkdir(opts.workdir))
+    if (opts.json) {
+      console.log(JSON.stringify(report, null, 2))
+    } else {
+      console.log(`Survey: ${report.workdir} (${report.status})`)
+      console.log(`Detected: ${report.detectedFiles.join(', ') || '(none)'}`)
+      console.log(`Checks: ${report.checks.map(check => check.name).join(', ') || '(none)'}`)
+      for (const tool of report.tools) {
+        console.log(`Tool ${tool.name}: ${tool.available ? 'available' : 'missing'}`)
+      }
+      console.log(`Ruling files: ${report.rulingFiles}`)
+    }
+    if (report.status !== 'ready') process.exitCode = report.status === 'no_checks' ? 2 : 1
+  })
+
 program
   .command('route')
   .description('Classify and route a request to the appropriate Titan')
@@ -39,11 +108,19 @@ program
   .option('--execute', 'also execute the routed command')
   .option('--workdir <dir>', 'working directory', '.')
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
+  .option('--autonomy <phase>', 'shadow, supervised, or autonomous (default)', 'autonomous')
+  .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
   .option('--dry-run', 'skip Titan execution and only run requested verification')
-  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; retries?: string }) => {
+  .option('--grant-tool <tool>', 'narrow this run to a Python tool (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--grant-write-path <dir>', 'existing relative directory this run may write (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--grant-reason <text>', 'operator reason for the temporary grant')
+  .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
+  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
+    const taskGrant = taskGrantFromCli(opts)
+    if (taskGrant && !opts.execute) throw new Error('Task grants require route --execute')
     const result = route(message)
     if (opts.json) {
       console.log(JSON.stringify({
@@ -69,8 +146,11 @@ program
         verifyCommands: opts.verifyCommand,
         verifyHost: opts.verifyHost,
         dryRun: opts.dryRun,
+        autonomyPhase: autonomyFromCli(opts.autonomy),
+        taskGrant,
         signal: cancellation.signal,
         maxAttempts: attemptsFromRetries(opts.retries),
+        maxWorkerSeconds: workerBudgetFromCli(opts.workerBudgetSeconds),
       })
       dispose()
       cancellation.dispose()
@@ -151,12 +231,18 @@ program
   .option('--titan <mode>', 'override: force specific Titan mode')
   .option('--workdir <dir>', 'working directory', '.')
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
+  .option('--autonomy <phase>', 'shadow, supervised, or autonomous (default)', 'autonomous')
+  .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
   .option('--dry-run', 'skip Titan execution and only run requested verification')
   .option('--json', 'output as JSON')
-  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; json?: boolean; retries?: string }) => {
+  .option('--grant-tool <tool>', 'narrow this run to a Python tool (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--grant-write-path <dir>', 'existing relative directory this run may write (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--grant-reason <text>', 'operator reason for the temporary grant')
+  .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
+  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; json?: boolean; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
     if (opts.titan) {
       try {
         getTitan(opts.titan)
@@ -176,8 +262,11 @@ program
       verifyCommands: opts.verifyCommand,
       verifyHost: opts.verifyHost,
       dryRun: opts.dryRun,
+      autonomyPhase: autonomyFromCli(opts.autonomy),
+      taskGrant: taskGrantFromCli(opts),
       signal: cancellation.signal,
       maxAttempts: attemptsFromRetries(opts.retries),
+      maxWorkerSeconds: workerBudgetFromCli(opts.workerBudgetSeconds),
     })
     cancellation.dispose()
     dispose()
@@ -243,19 +332,134 @@ runsCmd
       console.log(`mode: ${record.mode}`)
       console.log(`prompt: ${record.prompt}`)
       console.log(`updated: ${record.updatedAt}`)
+      const ruling = await new FileRulingRegister(resolveWorkdir(opts.workdir)).get(id)
+      if (ruling) console.log(`ruling: ${ruling.verdict} (${ruling.reason})`)
       if (record.error) console.log(`error: ${record.error}`)
       if (record.output) console.log(`\n${record.output}`)
     }
   })
 
 runsCmd
+  .command('ruling')
+  .description('Show the separate redacted decision record for a run')
+  .argument('<id>', 'run identifier')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--json', 'output as JSON')
+  .action(async (id: string, opts: { workdir?: string; json?: boolean }) => {
+    const ruling = await new FileRulingRegister(resolveWorkdir(opts.workdir)).get(id)
+    if (!ruling) {
+      console.error(`Ruling not found: ${id}`)
+      process.exitCode = 1
+      return
+    }
+    if (opts.json) console.log(JSON.stringify(ruling, null, 2))
+    else console.log(`${ruling.runId}: ${ruling.verdict} (${ruling.reason})`)
+  })
+
+runsCmd
+  .command('audit-sample')
+  .description('Sample run journals and rulings for missing or inconsistent evidence')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--rate <fraction>', 'sample fraction from 0 to 1 (default: 0.1)', '0.1')
+  .option('--seed <seed>', 'reproduce a sample with this seed')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { workdir?: string; rate: string; seed?: string; json?: boolean }) => {
+    const report = await sampleRunEvidence(resolveWorkdir(opts.workdir), {
+      rate: Number(opts.rate), seed: opts.seed,
+    })
+    if (opts.json) {
+      console.log(JSON.stringify(report, null, 2))
+    } else {
+      console.log(`Sampled ${report.sampled}/${report.scanned} runs (rate ${report.rate}, seed ${report.seed})`)
+      for (const finding of report.findings) {
+        console.log(`${finding.severity}: ${finding.runId}: ${finding.code}`)
+      }
+      console.log(report.status === 'not_run' ? 'NOT RUN: no records selected'
+        : report.passed ? 'PASS: no sampled evidence errors' : 'FAIL: sampled evidence errors')
+    }
+    if (!report.passed) process.exitCode = report.status === 'not_run' ? 2 : 1
+  })
+
+runsCmd
+  .command('monitor')
+  .description('Sample evidence out of band and escalate review-required runs')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--rate <fraction>', 'random sample fraction (default: 0.1)', '0.1')
+  .option('--seed <seed>', 'reproducible sample; omit for fresh sampling on each pass')
+  .option('--watch', 'repeat in a separate long-running operator process')
+  .option('--interval-seconds <seconds>', 'watch interval (default: 30)', '30')
+  .option('--stale-after-seconds <seconds>', 'alert on running tasks this old (default: 900)', '900')
+  .option('--json', 'print each pass as JSON')
+  .action(async (opts: { workdir?: string; rate: string; seed?: string; watch?: boolean; intervalSeconds: string; staleAfterSeconds: string; json?: boolean }) => {
+    const rate = Number(opts.rate)
+    const interval = Number(opts.intervalSeconds)
+    const staleAfterSeconds = Number(opts.staleAfterSeconds)
+    if (!Number.isFinite(rate) || rate < 0 || rate > 1) throw new Error('--rate must be between 0 and 1')
+    if (!Number.isFinite(interval) || interval < 1 || interval > 3600) {
+      throw new Error('--interval-seconds must be between 1 and 3600')
+    }
+    if (!Number.isFinite(staleAfterSeconds) || staleAfterSeconds < 60 || staleAfterSeconds > 86_400) {
+      throw new Error('--stale-after-seconds must be between 60 and 86400')
+    }
+    const workdir = resolveWorkdir(opts.workdir)
+    const controller = new AbortController()
+    const stop = (): void => controller.abort()
+    if (opts.watch) {
+      process.once('SIGINT', stop)
+      process.once('SIGTERM', stop)
+    }
+    try {
+      do {
+        const report = await monitorRunEvidence(workdir, { rate, seed: opts.seed, staleAfterSeconds })
+        if (opts.json) console.log(JSON.stringify(report))
+        else {
+          console.log(`Monitor: ${report.status}; audited ${report.audit.audited}/${report.audit.sampled} sampled runs`)
+          console.log(`Escalations: ${report.newAlerts.length} new, ${report.existingAlerts} existing (${report.alertDirectory})`)
+        }
+        if (report.status === 'escalated') process.exitCode = 1
+        else if (!opts.watch && report.status === 'not_run') process.exitCode = 2
+        if (!opts.watch || controller.signal.aborted) break
+        try {
+          await wait(interval * 1000, undefined, { signal: controller.signal })
+        } catch (error) {
+          if (!controller.signal.aborted) throw error
+        }
+      } while (!controller.signal.aborted)
+    } finally {
+      if (opts.watch) {
+        process.off('SIGINT', stop)
+        process.off('SIGTERM', stop)
+      }
+    }
+  })
+
+runsCmd
+  .command('escalations')
+  .description('List redacted alerts from the independent operator inbox')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { workdir?: string; json?: boolean }) => {
+    const alerts = await listEscalations(resolveWorkdir(opts.workdir))
+    if (opts.json) console.log(JSON.stringify(alerts, null, 2))
+    else for (const alert of alerts) console.log(`${alert.runId}\t${alert.code}\t${alert.createdAt}`)
+  })
+
+runsCmd
   .command('retry')
-  .description('Replay a failed or interrupted run')
+  .description('Replay a failed, interrupted, or review-required run')
   .argument('<id>', 'run identifier')
   .option('--workdir <dir>', 'working directory', '.')
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
+  .option('--verify', 'run target project build, test, and lint scripts after execution')
+  .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-host', 'run target verification on the host; trusted workdirs only')
+  .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--json', 'output as JSON')
-  .action(async (id: string, opts: { workdir?: string; retries?: string; json?: boolean }) => {
+  .option('--grant-tool <tool>', 'reauthorize a Python tool (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--grant-write-path <dir>', 'reauthorize an existing relative write directory (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--grant-reason <text>', 'reason for this retry grant')
+  .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
+  .action(async (id: string, opts: { workdir?: string; retries?: string; json?: boolean; workerBudgetSeconds?: string; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean } & GrantCliOptions) => {
     const workdir = resolveWorkdir(opts.workdir)
     const journal = new FileRunJournal(workdir)
     await journal.reconcileInterrupted()
@@ -265,8 +469,14 @@ runsCmd
       process.exitCode = 1
       return
     }
-    if (record.status === 'running' || record.status === 'completed') {
-      console.error(`Run ${id} is ${record.status}; retry accepts only failed or interrupted runs`)
+    if (!['failed', 'interrupted', 'needs_review'].includes(record.status)) {
+      console.error(`Run ${id} is ${record.status}; retry accepts only failed, interrupted, or review-required runs`)
+      process.exitCode = 1
+      return
+    }
+    const priorGrant = record.metadata?.taskGrant as TaskGrant | undefined
+    if (priorGrant && !opts.grantTool?.length) {
+      console.error('Retry needs a fresh task grant; prior grants never replay')
       process.exitCode = 1
       return
     }
@@ -276,8 +486,16 @@ runsCmd
       rootDir: config.rootDir,
       workdir,
       titanOverride: record.mode,
+      autonomyPhase: autonomyFromCli(typeof record.metadata?.autonomyPhase === 'string'
+        ? record.metadata.autonomyPhase : undefined),
+      taskGrant: taskGrantFromCli(opts),
+      ...(priorGrant ? { retryGrantScope: priorGrant } : {}),
+      verifyTarget: opts.verify,
+      verifyCommands: opts.verifyCommand,
+      verifyHost: opts.verifyHost,
       signal: cancellation.signal,
       maxAttempts: attemptsFromRetries(opts.retries),
+      maxWorkerSeconds: workerBudgetFromCli(opts.workerBudgetSeconds),
     })
     cancellation.dispose()
     dispose()
@@ -288,12 +506,12 @@ runsCmd
 runsCmd
   .command('clean')
   .description('Delete terminal runs with a selected status')
-  .option('--status <status>', 'status to remove: failed, interrupted, completed')
+  .option('--status <status>', 'status to remove: failed, interrupted, needs_review, completed')
   .option('--workdir <dir>', 'working directory', '.')
   .option('--json', 'output as JSON')
   .action(async (opts: { status?: string; workdir?: string; json?: boolean }) => {
-    if (!opts.status || !['failed', 'interrupted', 'completed'].includes(opts.status)) {
-      console.error('--status accepts failed, interrupted, or completed')
+    if (!opts.status || !['failed', 'interrupted', 'needs_review', 'completed'].includes(opts.status)) {
+      console.error('--status accepts failed, interrupted, needs_review, or completed')
       process.exitCode = 1
       return
     }
@@ -436,13 +654,21 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
     ?? config.apiKeys['default']
     ?? process.env.ANTHROPIC_API_KEY
     ?? ''
+  const martllmApiKey = config.apiKeys['martllm']
+    ?? config.apiKeys['MARTLLM_API_KEY']
+    ?? process.env.MARTLLM_API_KEY
+    ?? ''
   const persisted = readConfigFile(config.rootDir)
   const themisBackend = resolveThemisBackend(config)
+  if ((config.provider === 'martllm' || themisBackend === 'martllm')
+    && !/^[a-z0-9-]+\/[a-z0-9._-]+$/i.test(config.defaultModel)) {
+    throw new Error('MartLLM requires an explicit vendor/model ID; set defaultModel or OTHRYS_MARTLLM_MODEL')
+  }
   const pythonSettings = {
     provider: config.provider,
     model: resolveProviderModel(config.provider, config.defaultModel),
     ...(persisted.thinkingBudget === undefined ? {} : { thinkingBudget: persisted.thinkingBudget }),
-    ...(config.provider === 'openai' || persisted.maxTokens !== undefined
+    ...(config.provider === 'openai' || config.provider === 'martllm' || persisted.maxTokens !== undefined
       ? { maxTokens: persisted.maxTokens ?? config.maxTokens }
       : {}),
     timeoutSeconds: config.timeout,
@@ -457,10 +683,12 @@ function buildAdapters(config: ReturnType<typeof loadConfig>, venvs: Record<stri
               ? resolveProviderModel('anthropic', persisted.themisModel)
               : persisted.themisModel)
           : undefined
-        : titan.model
+        : themisBackend === 'martllm' ? config.defaultModel : titan.model
       adapters.set(titan.mode, new ThemisAdapter({
         apiKey: themisBackend === 'anthropic'
           ? anthropicApiKey
+          : themisBackend === 'martllm'
+            ? martllmApiKey
           : themisBackend === 'codex' || themisBackend === 'humanizer'
             ? ''
             : openaiApiKey,
@@ -495,7 +723,14 @@ async function createWorkflowRunner(
   runner: WorkflowRunner
   dispose: () => void
 }> {
-  const config = loadConfig()
+  const config = process.env.OTHRYS_PROVIDER === 'martllm'
+    ? loadConfig({
+        provider: 'martllm',
+        themisBackend: 'martllm',
+        ...(process.env.OTHRYS_MARTLLM_MODEL ? { defaultModel: process.env.OTHRYS_MARTLLM_MODEL } : {}),
+      })
+    : loadConfig()
+  assertInstallationAutonomyPolicy(config.rootDir)
   const venvs = { ...resolveVenvs(config.rootDir), ...config.pythonVenvs }
   const adapters = buildAdapters(config, venvs)
   const journal = new FileRunJournal(workdir)
@@ -520,6 +755,49 @@ async function createWorkflowRunner(
 function attemptsFromRetries(retries?: string): number {
   const value = Number(retries ?? 0)
   return Number.isFinite(value) ? Math.max(1, Math.min(4, Math.floor(value) + 1)) : 1
+}
+
+function workerBudgetFromCli(value?: string): number | undefined {
+  if (value === undefined) return undefined
+  const seconds = Number(value)
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error('--worker-budget-seconds requires a positive number')
+  }
+  return seconds
+}
+
+interface GrantCliOptions {
+  grantTool?: string[]
+  grantWritePath?: string[]
+  grantReason?: string
+  grantTtlSeconds?: string
+}
+
+function taskGrantFromCli(options: GrantCliOptions): TaskGrant | undefined {
+  const { grantTool, grantWritePath, grantReason, grantTtlSeconds } = options
+  if (!grantTool && !grantWritePath && grantReason === undefined && grantTtlSeconds === undefined) return undefined
+  if (!grantTool?.length || !grantReason?.trim()) {
+    throw new Error('Task grant requires --grant-tool and --grant-reason')
+  }
+  if (grantTool.some(tool => !PYTHON_TOOLS.includes(tool as PythonTool))) {
+    throw new Error(`Task grant tool must be one of: ${PYTHON_TOOLS.join(', ')}`)
+  }
+  const ttl = Number(grantTtlSeconds ?? '300')
+  if (!Number.isFinite(ttl) || ttl <= 0 || ttl > 600) {
+    throw new Error('--grant-ttl-seconds must be greater than 0 and at most 600')
+  }
+  return {
+    tools: grantTool as PythonTool[],
+    writePaths: grantWritePath ?? [],
+    reason: grantReason,
+    expiresAt: new Date(Date.now() + ttl * 1000).toISOString(),
+  }
+}
+
+function autonomyFromCli(value?: string): AutonomyPhase {
+  if (value === undefined || value === 'autonomous') return 'autonomous'
+  if (value === 'shadow' || value === 'supervised') return value
+  throw new Error('--autonomy accepts shadow, supervised, or autonomous')
 }
 
 function createCancellation(): { signal: AbortSignal; dispose: () => void } {
@@ -593,8 +871,8 @@ configCmd
       process.exitCode = 1
       return
     }
-    if (key === 'provider' && value !== 'anthropic' && value !== 'openai' && value !== 'humanizer') {
-      console.error(`'provider' expects anthropic, openai, or humanizer, got '${value}'`)
+    if (key === 'provider' && value !== 'anthropic' && value !== 'openai' && value !== 'humanizer' && value !== 'martllm') {
+      console.error(`'provider' expects anthropic, openai, humanizer, or martllm, got '${value}'`)
       process.exitCode = 1
       return
     }
@@ -603,9 +881,10 @@ configCmd
       && value !== 'anthropic'
       && value !== 'openai'
       && value !== 'humanizer'
+      && value !== 'martllm'
       && value !== 'codex'
     ) {
-      console.error(`'themisBackend' expects anthropic, openai, humanizer, or codex, got '${value}'`)
+      console.error(`'themisBackend' expects anthropic, openai, humanizer, martllm, or codex, got '${value}'`)
       process.exitCode = 1
       return
     }
