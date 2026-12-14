@@ -68,3 +68,6 @@ opencode.json.bak-*
 
 # A nested checkout of the superpowers repository, not part of this tree.
 docs/superpowers/
+
+# Commandcode CLI per-machine state.
+.commandcode/
