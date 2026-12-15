@@ -84,14 +84,20 @@ def test_read_roots_does_not_grant_the_home_directory(tmp_path: Path, monkeypatc
 def test_bwrap_builds_a_restricted_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The bubblewrap backend must not bind the host root read-only."""
     captured: list[list[str]] = []
+    captured_envs: list[dict[str, str]] = []
 
     def fake_which(name: str) -> str | None:
         return "/usr/bin/bwrap" if name == "bwrap" else None
 
-    def fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         captured.append(list(argv))
+        child_env = kwargs["env"]
+        assert isinstance(child_env, dict)
+        captured_envs.append(child_env)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/host/python/lib")
+    monkeypatch.setenv("LD_PRELOAD", "/host/injected.so")
     monkeypatch.setattr(sandbox.shutil, "which", fake_which)
     monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
 
@@ -107,3 +113,5 @@ def test_bwrap_builds_a_restricted_root(tmp_path: Path, monkeypatch: pytest.Monk
     assert "--tmpfs" in argv and argv[argv.index("--tmpfs") + 1] == "/"
     assert "--ro-bind" in argv
     assert str(tmp_path.resolve()) in argv
+    assert "LD_LIBRARY_PATH" not in captured_envs[0]
+    assert "LD_PRELOAD" not in captured_envs[0]

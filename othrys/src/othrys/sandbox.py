@@ -614,6 +614,12 @@ def _run_bwrap_isolated(
     ])
 
     env_map = dict(env if env is not None else os.environ)
+    # A hosted Python setup can export its own loader directory. Once bwrap
+    # pivots into the restricted root, that host loader path can make bwrap
+    # fail before it launches the requested command. Do not carry loader
+    # overrides across the boundary.
+    env_map.pop("LD_LIBRARY_PATH", None)
+    env_map.pop("LD_PRELOAD", None)
     limits = resolve_resource_limits(
         env_map,
         max_cpu_seconds=max_cpu_seconds,
@@ -625,7 +631,7 @@ def _run_bwrap_isolated(
             bwrap_cmd,
             cwd=str(resolved_workdir),
             timeout=timeout,
-            env=env,
+            env=env_map,
             preexec_fn=lambda: apply_resource_limits(limits),
             on_stderr_line=on_stderr_line,
         )
@@ -635,6 +641,6 @@ def _run_bwrap_isolated(
         text=True,
         cwd=str(resolved_workdir),
         timeout=timeout,
-        env=env,
+        env=env_map,
         preexec_fn=lambda: apply_resource_limits(limits),
     )
