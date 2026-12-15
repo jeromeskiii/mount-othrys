@@ -155,7 +155,7 @@ export class AuditTrail {
     return entry
   }
 
-  /** Rewrite the trail atomically from a complete entry list. */
+  /** Rewrite the trail from a complete entry list in one atomic rename. */
   private async rewrite(entries: AuditEntry[]): Promise<void> {
     const temporary = `${this.file}.${process.pid}.${randomUUID()}.tmp`
     try {

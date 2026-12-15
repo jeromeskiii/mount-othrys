@@ -80,6 +80,47 @@ describe('promotion readiness', () => {
     expect(supervised.readyForReview).toBe(true)
   })
 
+  it('reports an equal ceiling as a note rather than a blocker', async () => {
+    const { workdir, checkpointBaseDir } = await fixture('supervised')
+    const ceilings = { ...TITAN_AUTONOMY_CEILINGS, [TitanMode.TALOS]: 'supervised' as const }
+    const review = await checkPromotionReadiness(TitanMode.TALOS, 'supervised', workdir, {
+      ceilings, checkpointBaseDir,
+    })
+    expect(review.blockers).toEqual([])
+    expect(review.notes).toContain('ceiling already at supervised')
+    expect(review.readyForReview).toBe(true)
+  })
+
+  it('reports audit warnings without blocking on them', async () => {
+    const { workdir, checkpointBaseDir } = await fixture('shadow')
+    const journal = new FileRunJournal(workdir)
+    const legacy = createRunId()
+    const now = new Date().toISOString()
+    await journal.start({
+      id: legacy, correlationId: `corr_${legacy}`, prompt: 'private', mode: TitanMode.TALOS,
+      phase: WorkflowPhase.EXECUTE, status: 'running', startedAt: now, updatedAt: now,
+    })
+    // A completed run without a ruling is a warning finding, not an error.
+    await journal.complete(legacy, { status: 'completed', output: 'legacy output' })
+
+    const ceilings = { ...TITAN_AUTONOMY_CEILINGS, [TitanMode.TALOS]: 'shadow' as const }
+    const review = await checkPromotionReadiness(TitanMode.TALOS, 'supervised', workdir, {
+      ceilings, checkpointBaseDir,
+    })
+    expect(review.evidenceStatus).toBe('passed')
+    expect(review.blockers).not.toContain('ruling audit: passed')
+    expect(review.notes.some(note => note.includes('warning'))).toBe(true)
+  })
+
+  it('blocks a proposal that lowers the ceiling', async () => {
+    const { workdir, checkpointBaseDir } = await fixture('supervised')
+    const ceilings = { ...TITAN_AUTONOMY_CEILINGS, [TitanMode.TALOS]: 'supervised' as const }
+    const review = await checkPromotionReadiness(TitanMode.TALOS, 'shadow', workdir, {
+      ceilings, checkpointBaseDir,
+    })
+    expect(review.blockers).toContain('proposed ceiling lowers autonomy')
+  })
+
   it('does not call a proposal ready without enough prior runs', async () => {
     const { workdir, checkpointBaseDir } = await fixture('supervised', 2)
     const ceilings = { ...TITAN_AUTONOMY_CEILINGS, [TitanMode.TALOS]: 'supervised' as const }

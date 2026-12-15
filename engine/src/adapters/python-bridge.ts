@@ -30,8 +30,8 @@ const TOOL_EVENT_PREFIX = '\x1eOTHRYS_TOOL_EVENT:'
  *
  * A worker inherits the host TMPDIR unless the engine names its own, which lets
  * one run's scratch files land outside every sandbox grant or collide with a
- * concurrent run. The correlation id makes the directory attributable; every
- * other character is replaced so a correlation id can never name a path.
+ * concurrent run. The correlation id makes the directory attributable; the helper
+ * replaces every other character, so a correlation id cannot name a path.
  */
 export function workerTempRelativePath(correlationId?: string): string {
   const label = (correlationId ?? `pid_${process.pid}`).replace(/[^a-zA-Z0-9._-]/g, '_')

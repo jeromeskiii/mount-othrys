@@ -288,7 +288,8 @@ The engine also enforces version-controlled, per-Titan ceilings declared in
 `autonomous` for compatibility. Raising one needs a new policy reason and a
 matching promotion-check report in `docs/validation/autonomy/` for review.
 The check gathers survey, run, ruling, and checkpoint evidence but never
-changes a ceiling.
+changes a ceiling. An equal ceiling reports a note, audit warnings stay visible without
+blocking, and only an error finding blocks the review.
 `tahrir` reports the verifier's planned checks and tool availability without
 running them; it does not grant or promote autonomy.
 Task grants only narrow a Titan's installed tool and write scope. They expire

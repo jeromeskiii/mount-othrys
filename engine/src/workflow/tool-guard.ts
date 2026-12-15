@@ -346,8 +346,8 @@ function matchesBlockedPrefix(resolved: string): string | undefined {
  * Re-check containment after resolving symbolic links.
  *
  * The lexical check cannot see that `workdir/escape` is a link to `/etc`. The
- * nearest existing ancestor is resolved, so a path that does not exist yet (a
- * required output file) is still checked against where it would land.
+ * check resolves the nearest existing ancestor, so a path that does not exist
+ * yet (a required output file) still answers where it would land.
  */
 function canonicalWithin(resolved: string, root: string): boolean {
   let canonicalRoot: string

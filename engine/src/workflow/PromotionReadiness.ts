@@ -20,6 +20,8 @@ export interface PromotionReadiness {
   auditEntries: number
   checkpointStatus: string
   blockers: string[]
+  /** Advisory observations that do not block a review. */
+  notes: string[]
   readyForReview: boolean
 }
 
@@ -71,13 +73,27 @@ export async function checkPromotionReadiness(
       : record.status === 'intermediate' && record.metadata?.autonomyPhase === 'shadow')
   ).length
   const blockers: string[] = []
-  if (autonomyAllowed(proposedCeiling, currentCeiling)) blockers.push('proposed ceiling does not raise autonomy')
-  if (currentCeiling === 'shadow' && proposedCeiling === 'autonomous') {
+  const notes: string[] = []
+  if (proposedCeiling === currentCeiling) {
+    notes.push(`ceiling already at ${currentCeiling}`)
+  } else if (autonomyAllowed(proposedCeiling, currentCeiling)) {
+    blockers.push('proposed ceiling lowers autonomy')
+  }
+  // Evidence requirements describe a promotion. A review that asks for the
+  // ceiling already in force has nothing to promote, so it reports the note and
+  // keeps the survey and audit checks without demanding promotion evidence.
+  const promoting = proposedCeiling !== currentCeiling
+    && !autonomyAllowed(proposedCeiling, currentCeiling)
+  if (promoting && currentCeiling === 'shadow' && proposedCeiling === 'autonomous') {
     blockers.push('promotion must pass through supervised')
   }
   if (survey.status !== 'ready') blockers.push(`target survey: ${survey.status}`)
-  if (sample.status !== 'passed' || sample.findings.length > 0) blockers.push(`ruling audit: ${sample.status}`)
-  if (cleanRuns < 3) blockers.push(`need three clean ${supervisedEvidence ? 'supervised' : 'shadow'} runs`)
+  // Only an error finding fails the audit; warnings stay visible without
+  // turning a passed audit into the contradictory blocker `ruling audit: passed`.
+  if (sample.status !== 'passed') blockers.push(`ruling audit: ${sample.status}`)
+  const warnings = sample.findings.filter(finding => finding.severity === 'warning').length
+  if (warnings > 0) notes.push(`ruling audit warnings: ${warnings}`)
+  if (promoting && cleanRuns < 3) blockers.push(`need three clean ${supervisedEvidence ? 'supervised' : 'shadow'} runs`)
   if (!verification.valid || verification.entries === 0) blockers.push('audit trail missing or invalid')
   if (checkpoint.status !== 'match' || checkpoint.entries !== verification.entries) {
     blockers.push('audit checkpoint missing, incomplete, or divergent')
@@ -88,6 +104,6 @@ export async function checkPromotionReadiness(
     surveyStatus: survey.status, evidenceStatus: sample.status,
     cleanRuns, auditEntries: verification.entries,
     checkpointStatus: checkpoint.status,
-    blockers, readyForReview: blockers.length === 0,
+    blockers, notes, readyForReview: blockers.length === 0,
   }
 }

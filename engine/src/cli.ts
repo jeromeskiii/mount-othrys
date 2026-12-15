@@ -74,6 +74,7 @@ autonomyCmd
       console.log(`${result.titan}: ${result.currentCeiling} → ${result.proposedCeiling}`)
       console.log(`Evidence: ${result.cleanRuns} clean runs, survey ${result.surveyStatus}, audit ${result.evidenceStatus}`)
       for (const blocker of result.blockers) console.log(`Blocker: ${blocker}`)
+      for (const note of result.notes) console.log(`Note: ${note}`)
       console.log(result.readyForReview ? 'READY FOR HUMAN REVIEW (no policy changed)' : 'NOT READY')
     }
     if (!result.readyForReview) process.exitCode = 1

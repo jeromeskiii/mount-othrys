@@ -10,13 +10,13 @@ import { randomUUID } from 'node:crypto'
  * later writer can tell a live holder from a dead one or a stale leftover.
  *
  * The age is the file's mtime, so a lock written before timestamps existed
- * still ages normally. A lock whose content is unreadable stays respected
+ * still ages by its mtime. A lock whose content is unreadable stays respected
  * while it is young: a corrupt file may belong to a writer mid-acquisition,
  * and guessing would break mutual exclusion.
  */
 
 export interface FileLockOptions {
-  /** How long to wait before giving up, in milliseconds. */
+  /** Waits this long before giving up, in milliseconds. */
   timeoutMs?: number
   /** Age after which a lock is stale even when its owner pid is alive. */
   staleMs?: number
@@ -52,7 +52,7 @@ function parseOwner(raw: string): LockOwner | undefined {
       return { pid: parsed.pid, token: parsed.token }
     }
   } catch {
-    // A partial or corrupt write is handled by the age rule.
+    // The age rule handles a partial or corrupt write.
   }
   return undefined
 }

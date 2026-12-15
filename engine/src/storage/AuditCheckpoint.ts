@@ -86,7 +86,7 @@ export class AuditCheckpoint {
   }
 
   /**
-   * Replace the checkpoint with a complete entry list, atomically.
+   * Replace the checkpoint with a complete entry list in one atomic rename.
    *
    * Used only when the trail records a repair and this checkpoint already
    * matches the surviving prefix: a divergent checkpoint is evidence, and

@@ -43,8 +43,8 @@ export function shippedPolicyPath(): string {
 /**
  * The declaration this installation enforces.
  *
- * A root that declares its own policy stays authoritative, so the declared -
- * and enforced-boundary gate cannot be bypassed by a packaging fallback. A
+ * A root that declares its own policy stays authoritative, so a packaging
+ * fallback cannot bypass the declared- and enforced-boundary gate. A
  * packed install carries only `dist/`, so the shipped copy answers when the
  * installation root declares nothing.
  */
