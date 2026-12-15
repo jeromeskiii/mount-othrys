@@ -438,8 +438,11 @@ Remaining risks are:
   restrict that access to the provider endpoint. A compromised worker could make other
   network requests. `OTHRYS_WORKER_NETWORK=deny` removes egress, and a provider call
   that needs it then fails.
-- The Seatbelt/bubblewrap sandbox permits broad host reads except for its protected
-  paths. A stronger read boundary remains future hardening.
+- The Seatbelt/bubblewrap sandbox reads through an allowlist: the OS runtime, the
+  installed toolchains, the worker's Python environment, the workdir, and the
+  declared write roots. Everything else stays unreadable, including the rest of
+  the home directory. The sandbox still masks credential stores that fall inside
+  a readable root, such as a home directory under a temporary path.
 - End-to-end provider-backed runs depend on configured provider credentials or a
   local `llama-server`; `--dry-run` skips live model reasoning and
   cannot detect provider, prompt, or Titan-response regressions.
