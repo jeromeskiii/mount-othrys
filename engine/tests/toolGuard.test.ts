@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { guardCommand, guardFilePath, guardScope } from '../src/workflow/tool-guard'
 
 describe('tool guard', () => {
@@ -40,6 +43,44 @@ describe('tool guard', () => {
   it('blocks path traversal via ..', () => {
     const result = guardFilePath('../../../etc/passwd', '/tmp/project')
     expect(result.allowed).toBe(false)
+  })
+
+  it('checks containment before blocked-prefix substrings', () => {
+    const root = mkdtempSync(join(tmpdir(), 'othrys-guard-etc-'))
+    const workdir = join(root, 'etc', 'project')
+    mkdirSync(join(workdir, 'src'), { recursive: true })
+    writeFileSync(join(workdir, 'src', 'file.txt'), 'ok')
+
+    expect(guardFilePath(join(workdir, 'src', 'file.txt'), workdir).allowed).toBe(true)
+    expect(guardFilePath('src/file.txt', workdir).allowed).toBe(true)
+  })
+
+  it('matches a workdir prefix only on a path segment boundary', () => {
+    const root = mkdtempSync(join(tmpdir(), 'othrys-guard-seg-'))
+    const workdir = join(root, 'project')
+    mkdirSync(workdir, { recursive: true })
+    expect(guardFilePath(join(root, 'project-evil', 'file.txt'), workdir).allowed).toBe(false)
+  })
+
+  it('re-checks the canonical path so a symlink cannot leave the workdir', () => {
+    const root = mkdtempSync(join(tmpdir(), 'othrys-guard-link-'))
+    const workdir = join(root, 'project')
+    const outside = join(root, 'outside')
+    mkdirSync(workdir, { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'secret.txt'), 'external')
+    symlinkSync(outside, join(workdir, 'escape'))
+
+    expect(guardFilePath('escape/secret.txt', workdir).allowed).toBe(false)
+    expect(guardFilePath('missing-dir/file.txt', workdir).allowed).toBe(true)
+  })
+
+  it('allows a contained cargo target directory and refuses an escaping one', () => {
+    expect(guardCommand('cargo test --target-dir out/target').allowed).toBe(true)
+    expect(guardCommand('cargo test --target-dir=out/target').allowed).toBe(true)
+    expect(guardCommand('cargo test --target-dir /tmp/out').allowed).toBe(false)
+    expect(guardCommand('cargo test --target-dir ../out').allowed).toBe(false)
+    expect(guardCommand('cargo test --target /tmp/out').allowed).toBe(false)
   })
 
   it('matches the Python command policy for representative commands', () => {
