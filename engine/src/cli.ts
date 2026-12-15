@@ -524,6 +524,34 @@ runsCmd
     else console.log(`Removed ${removed.length} ${opts.status} run(s)`)
   })
 
+const auditCmd = program
+  .command('audit')
+  .description('Inspect recorded audit events')
+
+auditCmd
+  .command('list')
+  .description('List audit events and their correlation IDs')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--correlation <id>', 'show only events with this correlation ID')
+  .option('--run <id>', 'show only events for this run ID')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { workdir?: string; correlation?: string; run?: string; json?: boolean }) => {
+    const trail = new AuditTrail(resolveWorkdir(opts.workdir))
+    const verification = await trail.verify()
+    if (!verification.valid) {
+      console.error(`audit trail is broken at entry ${verification.breakIndex}: ${verification.breakReason}`)
+      process.exitCode = 1
+      return
+    }
+    const entries = (await trail.read()).filter(entry =>
+      (opts.correlation === undefined || entry.correlationId === opts.correlation)
+      && (opts.run === undefined || entry.subject === opts.run))
+    if (opts.json) console.log(JSON.stringify(entries, null, 2))
+    else for (const entry of entries) {
+      console.log(`${entry.at}\t${entry.subject}\t${entry.action}\t${entry.operator}\t${entry.correlationId}`)
+    }
+  })
+
 /**
  * `audit-verify` checks that the audit trail still verifies.
  *

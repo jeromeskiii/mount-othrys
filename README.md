@@ -260,6 +260,8 @@ MARTLLM_API_KEY=... OTHRYS_PROVIDER=martllm OTHRYS_MARTLLM_MODEL=<vendor/model> 
 ./bin/mount-othrys runs list --workdir <project>
 ./bin/mount-othrys runs show <run-id> --workdir <project>
 ./bin/mount-othrys runs ruling <run-id> --workdir <project>
+./bin/mount-othrys audit list --workdir <project> --run <run-id>
+./bin/mount-othrys audit list --workdir <project> --correlation <correlation-id> --json
 ./bin/mount-othrys runs audit-sample --workdir <project> --rate 1
 ./bin/mount-othrys runs retry <run-id> --workdir <project> --retries 1
 ./bin/mount-othrys runs clean --status failed --workdir <project>
@@ -531,6 +533,9 @@ write (`RLIMIT_FSIZE`), `OTHRYS_MAX_CPU_SEC` caps its CPU time (`RLIMIT_CPU`),
 accepts it). Local run journals live under
 `<workdir>/.sisyphus/runs/`, and every execution appends to a hash-chained audit log at
 `<workdir>/.sisyphus/audit.jsonl` with request correlation IDs, verified by `mount-othrys audit-verify`.
+`mount-othrys audit list --workdir <project>` prints those IDs; filter by exact `--correlation` or
+`--run` (the audit subject). Listing refuses a broken local hash chain; use `audit-verify` to check
+checkpoint and remote anchor coverage as well.
 Each entry is also copied to a checkpoint under `~/.mount-othrys/audit-checkpoints/`, outside the
 target workdir, so a rewrite of the target's trail cannot hide from the comparison.
 `mount-othrys audit-verify` reports that comparison and exits non-zero when the trail and the
