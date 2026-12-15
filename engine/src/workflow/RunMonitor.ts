@@ -15,6 +15,7 @@ export interface Escalation {
   code: EscalationCode
   source: 'ruling_audit' | 'run_status'
   createdAt: string
+  acknowledgement?: { acknowledgedAt: string; reason: string }
 }
 
 export interface MonitorReport {
@@ -22,7 +23,7 @@ export interface MonitorReport {
   alertDirectory: string
   newAlerts: Escalation[]
   existingAlerts: number
-  status: 'passed' | 'escalated' | 'not_run'
+  status: 'passed' | 'escalated' | 'acknowledged' | 'not_run'
 }
 
 function canonicalPath(path: string): string {
@@ -62,7 +63,67 @@ async function readEscalation(dir: string, file: string): Promise<Escalation> {
     || !Number.isFinite(Date.parse(alert.createdAt))) {
     throw new Error(`Invalid escalation record: ${file}`)
   }
-  return alert
+  const acknowledgement = await readAcknowledgement(dir, file, alert.createdAt)
+  return acknowledgement ? { ...alert, acknowledgement } : alert
+}
+
+function acknowledgementFile(file: string): string {
+  return `.${file.slice(0, -'.json'.length)}.ack.json`
+}
+
+async function readAcknowledgement(
+  dir: string, file: string, createdAt: string,
+): Promise<Escalation['acknowledgement'] | undefined> {
+  const path = join(dir, acknowledgementFile(file))
+  let raw: unknown
+  try {
+    if (!(await lstat(path)).isFile()) throw new Error('not a regular file')
+    raw = JSON.parse(await readFile(path, 'utf8'))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw new Error(`Invalid acknowledgement: ${file}`, { cause: error })
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)
+    || Object.keys(raw).sort().join(',') !== 'acknowledgedAt,createdAt,reason'
+    || (raw as { createdAt?: unknown }).createdAt !== createdAt
+    || typeof (raw as { reason?: unknown }).reason !== 'string'
+    || !(raw as { reason: string }).reason.trim()
+    || (raw as { reason: string }).reason.length > 500
+    || typeof (raw as { acknowledgedAt?: unknown }).acknowledgedAt !== 'string'
+    || !Number.isFinite(Date.parse((raw as { acknowledgedAt: string }).acknowledgedAt))) {
+    throw new Error(`Invalid acknowledgement: ${file}`)
+  }
+  const record = raw as { acknowledgedAt: string; reason: string }
+  return { acknowledgedAt: record.acknowledgedAt, reason: record.reason }
+}
+
+/** Acknowledge one existing alert without editing it, its journal, or its ruling. */
+export async function acknowledgeEscalation(
+  workdir: string, runId: string, code: string, reason: string, baseDir?: string,
+): Promise<Escalation> {
+  if (!RUN_ID.test(runId) || !SAFE_NAME.test(code)) throw new Error('Invalid escalation identifier')
+  if (!reason.trim() || reason.length > 500) throw new Error('Acknowledgement reason must be 1-500 characters')
+  const dir = escalationDirectory(await realpath(workdir), baseDir)
+  const file = `${runId}--${code}.json`
+  let alert: Escalation
+  try {
+    alert = await readEscalation(dir, file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`Escalation not found: ${runId}/${code}`)
+    throw error
+  }
+  if (alert.acknowledgement) throw new Error(`Escalation already acknowledged: ${runId}/${code}`)
+  const acknowledgedAt = new Date().toISOString()
+  try {
+    await writeExclusive(dir, `.${runId}.${randomUUID()}.tmp`, acknowledgementFile(file),
+      `${JSON.stringify({ createdAt: alert.createdAt, acknowledgedAt, reason: reason.trim() })}\n`)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error(`Escalation already acknowledged: ${runId}/${code}`)
+    }
+    throw error
+  }
+  return { ...alert, acknowledgement: { acknowledgedAt, reason: reason.trim() } }
 }
 
 /** Durable, redacted alert inbox outside the target project's writable roots. */
@@ -146,17 +207,28 @@ export async function monitorRunEvidence(
   }
   const newAlerts: Escalation[] = []
   let existingAlerts = 0
+  let active = 0
   if (candidates.size > 0) {
     await mkdir(dir, { recursive: true, mode: 0o700 })
     await chmod(dir, 0o700)
     for (const candidate of candidates.values()) {
       const created = await recordEscalation(dir, candidate.id, candidate.code, candidate.source)
-      if (created) newAlerts.push(created)
-      else existingAlerts++
+      if (created) {
+        newAlerts.push(created)
+        active++
+      } else {
+        const alert = await readEscalation(dir, `${candidate.id}--${candidate.code}.json`)
+        if (!alert.acknowledgement) {
+          existingAlerts++
+          active++
+        }
+      }
     }
   }
   return {
     audit, alertDirectory: dir, newAlerts, existingAlerts,
-    status: candidates.size > 0 ? 'escalated' : audit.status === 'not_run' ? 'not_run' : 'passed',
+    status: active > 0 ? 'escalated'
+      : candidates.size > 0 ? 'acknowledged'
+        : audit.status === 'not_run' ? 'not_run' : 'passed',
   }
 }

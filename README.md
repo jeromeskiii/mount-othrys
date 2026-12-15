@@ -240,6 +240,7 @@ MARTLLM_API_KEY=... OTHRYS_PROVIDER=martllm OTHRYS_MARTLLM_MODEL=<vendor/model> 
 # In a separate terminal: sample completed runs and escalate policy refusals
 ./bin/mount-othrys runs monitor --watch --workdir <project> --rate 0.1
 ./bin/mount-othrys runs escalations --workdir <project>
+./bin/mount-othrys runs escalations ack <run-id> <code> --reason "reviewed" --workdir <project>
 
 # Narrow one Talos run to named tools and an existing write directory
 ./bin/mount-othrys ask --titan talos --workdir <project> \
@@ -249,6 +250,10 @@ MARTLLM_API_KEY=... OTHRYS_PROVIDER=martllm OTHRYS_MARTLLM_MODEL=<vendor/model> 
 # Add specific validation commands on polyglot targets (Cargo, Make, npm).
 # Discovered target checks still run too.
 ./bin/mount-othrys ask --verify-command "cargo test -p jj-lib" --workdir <project> "fix the bug"
+
+# Require an output file to exist after execution (repeatable; relative to workdir).
+# Also supported by route --execute and runs retry; discovered checks still run.
+./bin/mount-othrys ask --verify-file reports/result.json --workdir <project> "create report"
 
 # Validate a target without invoking a provider-backed Titan
 ./bin/mount-othrys ask --dry-run --verify --workdir <project> "verify this project"
@@ -260,6 +265,8 @@ MARTLLM_API_KEY=... OTHRYS_PROVIDER=martllm OTHRYS_MARTLLM_MODEL=<vendor/model> 
 ./bin/mount-othrys runs list --workdir <project>
 ./bin/mount-othrys runs show <run-id> --workdir <project>
 ./bin/mount-othrys runs ruling <run-id> --workdir <project>
+./bin/mount-othrys audit list --workdir <project> --run <run-id>
+./bin/mount-othrys audit list --workdir <project> --correlation <correlation-id> --json
 ./bin/mount-othrys runs audit-sample --workdir <project> --rate 1
 ./bin/mount-othrys runs retry <run-id> --workdir <project> --retries 1
 ./bin/mount-othrys runs clean --status failed --workdir <project>
@@ -291,6 +298,12 @@ The optional monitor runs outside worker execution. It samples journal/ruling
 consistency and flags review-required, interrupted, timed-out, and
 stalled runs without granting approval or changing rulings. It saves redacted alerts in the operator's home
 directory, not the target project.
+After reviewing an alert, run `runs escalations ack` with the exact run ID, the code, and a reason.
+The original alert stays on disk and `runs escalations` keeps listing it, marked acknowledged; the
+monitor stops exiting 1 for that alert alone. A different code on the same run still escalates.
+`acknowledged` means every current alert has an acknowledgement record. It does not mean the audit
+passed or that anyone approved the run. An acknowledgement is a one-time record; it never edits the
+run or its ruling.
 
 Verification checks expose `status` as `passed`, `failed`, `blocked`, or `skipped`.
 `blocked` means a canonical target check could not run because required tooling was
@@ -531,6 +544,9 @@ write (`RLIMIT_FSIZE`), `OTHRYS_MAX_CPU_SEC` caps its CPU time (`RLIMIT_CPU`),
 accepts it). Local run journals live under
 `<workdir>/.sisyphus/runs/`, and every execution appends to a hash-chained audit log at
 `<workdir>/.sisyphus/audit.jsonl` with request correlation IDs, verified by `mount-othrys audit-verify`.
+`mount-othrys audit list --workdir <project>` prints those IDs; filter by exact `--correlation` or
+`--run` (the audit subject). Listing refuses a broken local hash chain; use `audit-verify` to check
+checkpoint and remote anchor coverage as well.
 Each entry is also copied to a checkpoint under `~/.mount-othrys/audit-checkpoints/`, outside the
 target workdir, so a rewrite of the target's trail cannot hide from the comparison.
 `mount-othrys audit-verify` reports that comparison and exits non-zero when the trail and the

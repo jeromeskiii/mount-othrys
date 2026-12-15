@@ -1,4 +1,4 @@
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { TitanRole, VerificationCheck, VerificationResult, WorkflowPhase, WorkflowResult } from '../modes/types.js'
 import { TitanAdapter, TitanInput } from '../adapters/types.js'
 import { Router } from '../router.js'
@@ -20,6 +20,7 @@ export interface WorkflowRunnerOptions {
   workdir?: string
   verifyTarget?: boolean
   verifyCommands?: string[]
+  verifyFiles?: string[]
   verifyHost?: boolean
   dryRun?: boolean
   autonomyPhase?: AutonomyPhase
@@ -86,7 +87,7 @@ export class WorkflowRunner {
     if (!['shadow', 'supervised', 'autonomous'].includes(autonomyPhase)) {
       throw new Error(`Invalid autonomy phase: ${autonomyPhase}`)
     }
-    const shouldVerify = Boolean(options.verifyTarget || (options.verifyCommands && options.verifyCommands.length > 0))
+    const shouldVerify = Boolean(options.verifyTarget || options.verifyCommands?.length || options.verifyFiles?.length)
     try {
       if (this.journal && runId) {
         await this.journal.start({
@@ -319,6 +320,16 @@ export class WorkflowRunner {
       let targetVerificationFailed = false
       if (shouldVerify && options.workdir && !result.metadata.cancelled) {
         this.eventBus?.emit('verification:start', { mode: routeResult.mode })
+        const fileChecks = options.verifyFiles?.map(path => {
+          const root = resolve(options.workdir!)
+          const target = resolve(root, path)
+          const within = relative(root, target)
+          if (!path || path.includes('\0') || isAbsolute(path) || !within
+            || within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within)) {
+            throw new Error(`--verify-file requires a relative file path inside the workdir: ${path}`)
+          }
+          return { name: `file:${path}`, path: target, shouldExist: true }
+        })
         const customCommands = options.verifyCommands?.map((command, index) => ({
           name: `custom-${index + 1}`,
           command,
@@ -328,6 +339,7 @@ export class WorkflowRunner {
           rootDir: options.rootDir,
           sandbox: !options.verifyHost,
           ...(customCommands ? { commands: customCommands } : {}),
+          ...(fileChecks ? { fileChecks } : {}),
         })
         // Merge instead of replace: environment checks must not mask a failed
         // Titan run (e.g. spawn/exit failures). Every check has to pass.

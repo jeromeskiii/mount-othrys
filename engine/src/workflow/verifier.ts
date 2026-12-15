@@ -186,7 +186,12 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
   const fileChecks = options.fileChecks ?? []
   for (const fileCheck of fileChecks) {
     try {
-      await access(fileCheck.path)
+      const canonical = await realpath(fileCheck.path)
+      const within = relative(workdir, canonical)
+      if (within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within)
+        || !(await lstat(canonical)).isFile()) {
+        throw new Error('Not a regular file inside the workdir')
+      }
       checks.push(makeCheck(
         fileCheck.name,
         fileCheck.shouldExist ? 'passed' : 'failed',

@@ -9,7 +9,7 @@ import { WorkflowRunner, workflowSucceeded, type AutonomyPhase } from './workflo
 import { surveyTarget } from './workflow/TargetSurvey.js'
 import { assertInstallationAutonomyPolicy, TITAN_AUTONOMY_CEILINGS } from './workflow/AutonomyPolicy.js'
 import { checkPromotionReadiness } from './workflow/PromotionReadiness.js'
-import { listEscalations, monitorRunEvidence } from './workflow/RunMonitor.js'
+import { acknowledgeEscalation, listEscalations, monitorRunEvidence } from './workflow/RunMonitor.js'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { TaskGrant } from './workflow/TaskGrant.js'
 import { renderProgress } from './workflow/progress.js'
@@ -112,13 +112,14 @@ program
   .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-file <path>', 'require a workdir-relative file after execution (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
   .option('--dry-run', 'skip Titan execution and only run requested verification')
   .option('--grant-tool <tool>', 'narrow this run to a Python tool (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--grant-write-path <dir>', 'existing relative directory this run may write (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--grant-reason <text>', 'operator reason for the temporary grant')
   .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
-  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
+  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; verifyFile?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
     const taskGrant = taskGrantFromCli(opts)
     if (taskGrant && !opts.execute) throw new Error('Task grants require route --execute')
     const result = route(message)
@@ -144,6 +145,7 @@ program
         workdir,
         verifyTarget: opts.verify,
         verifyCommands: opts.verifyCommand,
+        verifyFiles: opts.verifyFile,
         verifyHost: opts.verifyHost,
         dryRun: opts.dryRun,
         autonomyPhase: autonomyFromCli(opts.autonomy),
@@ -235,6 +237,7 @@ program
   .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-file <path>', 'require a workdir-relative file after execution (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
   .option('--dry-run', 'skip Titan execution and only run requested verification')
   .option('--json', 'output as JSON')
@@ -242,7 +245,7 @@ program
   .option('--grant-write-path <dir>', 'existing relative directory this run may write (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--grant-reason <text>', 'operator reason for the temporary grant')
   .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
-  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; json?: boolean; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
+  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; verifyFile?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; json?: boolean; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
     if (opts.titan) {
       try {
         getTitan(opts.titan)
@@ -260,6 +263,7 @@ program
       titanOverride: opts.titan,
       verifyTarget: opts.verify,
       verifyCommands: opts.verifyCommand,
+      verifyFiles: opts.verifyFile,
       verifyHost: opts.verifyHost,
       dryRun: opts.dryRun,
       autonomyPhase: autonomyFromCli(opts.autonomy),
@@ -416,8 +420,8 @@ runsCmd
           console.log(`Monitor: ${report.status}; audited ${report.audit.audited}/${report.audit.sampled} sampled runs`)
           console.log(`Escalations: ${report.newAlerts.length} new, ${report.existingAlerts} existing (${report.alertDirectory})`)
         }
-        if (report.status === 'escalated') process.exitCode = 1
-        else if (!opts.watch && report.status === 'not_run') process.exitCode = 2
+        process.exitCode = report.status === 'escalated' ? 1
+          : !opts.watch && report.status === 'not_run' ? 2 : 0
         if (!opts.watch || controller.signal.aborted) break
         try {
           await wait(interval * 1000, undefined, { signal: controller.signal })
@@ -433,7 +437,7 @@ runsCmd
     }
   })
 
-runsCmd
+const escalationsCmd = runsCmd
   .command('escalations')
   .description('List redacted alerts from the independent operator inbox')
   .option('--workdir <dir>', 'working directory', '.')
@@ -441,7 +445,25 @@ runsCmd
   .action(async (opts: { workdir?: string; json?: boolean }) => {
     const alerts = await listEscalations(resolveWorkdir(opts.workdir))
     if (opts.json) console.log(JSON.stringify(alerts, null, 2))
-    else for (const alert of alerts) console.log(`${alert.runId}\t${alert.code}\t${alert.createdAt}`)
+    else for (const alert of alerts) {
+      console.log(`${alert.runId}\t${alert.code}\t${alert.createdAt}\t${alert.acknowledgement ? `acknowledged ${alert.acknowledgement.acknowledgedAt}` : 'active'}`)
+    }
+  })
+
+escalationsCmd
+  .command('ack')
+  .description('Acknowledge one alert while retaining its evidence')
+  .argument('<run-id>', 'run identifier')
+  .argument('<code>', 'alert code')
+  .requiredOption('--reason <text>', 'operator review reason (1-500 characters)')
+  .option('--workdir <dir>', 'working directory')
+  .option('--json', 'output as JSON')
+  .action(async (runId: string, code: string, opts: { reason: string; workdir?: string; json?: boolean }, command: Command) => {
+    const parentOptions = command.parent?.opts() as { workdir?: string; json?: boolean } | undefined
+    const workdir = opts.workdir ?? parentOptions?.workdir
+    const alert = await acknowledgeEscalation(resolveWorkdir(workdir), runId, code, opts.reason)
+    if (opts.json || parentOptions?.json) console.log(JSON.stringify(alert, null, 2))
+    else console.log(`Acknowledged ${alert.runId}/${alert.code} at ${alert.acknowledgement?.acknowledgedAt}`)
   })
 
 runsCmd
@@ -452,6 +474,7 @@ runsCmd
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-file <path>', 'require a workdir-relative file after execution (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; trusted workdirs only')
   .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--json', 'output as JSON')
@@ -459,7 +482,7 @@ runsCmd
   .option('--grant-write-path <dir>', 'reauthorize an existing relative write directory (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--grant-reason <text>', 'reason for this retry grant')
   .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
-  .action(async (id: string, opts: { workdir?: string; retries?: string; json?: boolean; workerBudgetSeconds?: string; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean } & GrantCliOptions) => {
+  .action(async (id: string, opts: { workdir?: string; retries?: string; json?: boolean; workerBudgetSeconds?: string; verify?: boolean; verifyCommand?: string[]; verifyFile?: string[]; verifyHost?: boolean } & GrantCliOptions) => {
     const workdir = resolveWorkdir(opts.workdir)
     const journal = new FileRunJournal(workdir)
     await journal.reconcileInterrupted()
@@ -492,6 +515,7 @@ runsCmd
       ...(priorGrant ? { retryGrantScope: priorGrant } : {}),
       verifyTarget: opts.verify,
       verifyCommands: opts.verifyCommand,
+      verifyFiles: opts.verifyFile,
       verifyHost: opts.verifyHost,
       signal: cancellation.signal,
       maxAttempts: attemptsFromRetries(opts.retries),
@@ -522,6 +546,34 @@ runsCmd
     const removed = await journal.removeMany(matching)
     if (opts.json) console.log(JSON.stringify({ removed }, null, 2))
     else console.log(`Removed ${removed.length} ${opts.status} run(s)`)
+  })
+
+const auditCmd = program
+  .command('audit')
+  .description('Inspect recorded audit events')
+
+auditCmd
+  .command('list')
+  .description('List audit events and their correlation IDs')
+  .option('--workdir <dir>', 'working directory', '.')
+  .option('--correlation <id>', 'show only events with this correlation ID')
+  .option('--run <id>', 'show only events for this run ID')
+  .option('--json', 'output as JSON')
+  .action(async (opts: { workdir?: string; correlation?: string; run?: string; json?: boolean }) => {
+    const trail = new AuditTrail(resolveWorkdir(opts.workdir))
+    const verification = await trail.verify()
+    if (!verification.valid) {
+      console.error(`audit trail is broken at entry ${verification.breakIndex}: ${verification.breakReason}`)
+      process.exitCode = 1
+      return
+    }
+    const entries = (await trail.read()).filter(entry =>
+      (opts.correlation === undefined || entry.correlationId === opts.correlation)
+      && (opts.run === undefined || entry.subject === opts.run))
+    if (opts.json) console.log(JSON.stringify(entries, null, 2))
+    else for (const entry of entries) {
+      console.log(`${entry.at}\t${entry.subject}\t${entry.action}\t${entry.operator}\t${entry.correlationId}`)
+    }
   })
 
 /**

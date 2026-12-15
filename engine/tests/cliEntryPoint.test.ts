@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,6 +54,69 @@ afterEach(async () => {
 })
 
 describe('ask through the built binary', () => {
+  it('verifies required workdir files with repeatable --verify-file without --verify', async () => {
+    await writeFile(join(workdir, 'evidence.txt'), 'ready')
+    const result = await cli([
+      'ask', '--dry-run', '--json', '--workdir', workdir,
+      '--verify-file', 'evidence.txt', '--verify-file', 'missing.txt', 'inspect this project',
+    ])
+    expect(result.code).toBe(1)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      status: 'failed',
+      verification: { passed: false, checks: [
+        { name: 'dry-run', status: 'skipped' },
+        { name: 'file:evidence.txt', status: 'passed', detail: 'File exists' },
+        { name: 'file:missing.txt', status: 'failed', detail: 'File missing' },
+      ] },
+    })
+    const passing = await cli([
+      'ask', '--dry-run', '--json', '--workdir', workdir, '--verify-file', 'evidence.txt', 'inspect this project',
+    ])
+    expect(passing.code).toBe(0)
+    expect(JSON.parse(passing.stdout).verification.checks).toContainEqual(
+      expect.objectContaining({ name: 'file:evidence.txt', status: 'passed' }),
+    )
+  })
+
+  it('rejects --verify-file paths that escape the workdir', async () => {
+    const result = await cli([
+      'ask', '--dry-run', '--workdir', workdir, '--verify-file', '../outside.txt', 'inspect this project',
+    ])
+    expect(result.code).not.toBe(0)
+    expect(result.stderr).toContain('--verify-file')
+  })
+
+  it('does not accept a directory or a symlink to a file outside the workdir as evidence', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'othrys-outside-'))
+    try {
+      await mkdir(join(workdir, 'folder'))
+      await writeFile(join(outside, 'secret.txt'), 'external')
+      await symlink(join(outside, 'secret.txt'), join(workdir, 'escape.txt'))
+      const result = await cli([
+        'ask', '--dry-run', '--json', '--workdir', workdir,
+        '--verify-file', 'folder', '--verify-file', 'escape.txt', 'inspect this project',
+      ])
+      expect(result.code).toBe(1)
+      expect(JSON.parse(result.stdout).verification.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'file:folder', status: 'failed' }),
+        expect.objectContaining({ name: 'file:escape.txt', status: 'failed' }),
+      ]))
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('accepts --verify-file on route --execute', async () => {
+    await writeFile(join(workdir, 'proof.txt'), 'ready')
+    const result = await cli([
+      'route', '--execute', '--dry-run', '--json', '--workdir', workdir,
+      '--verify-file', 'proof.txt', 'inspect this project',
+    ])
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('"name": "file:proof.txt"')
+    expect(result.stdout).toContain('"status": "passed"')
+  })
+
   it('writes progress to stderr and leaves stdout to the result', async () => {
     const result = await cli(['ask', '--dry-run', '--workdir', workdir, 'inspect this project'])
 
