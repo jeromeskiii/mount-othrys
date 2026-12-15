@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { FileRunJournal } from '../src/storage/RunJournal'
+import { WorkflowPhase } from '../src/modes/types'
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'cli.js')
 
@@ -26,7 +27,7 @@ describe('run journal listing under a low descriptor limit', () => {
         id: `run_${String(index).padStart(8, '0')}`,
         prompt: 'probe',
         mode: 'talos',
-        phase: 'execute',
+        phase: WorkflowPhase.EXECUTE,
         status: 'completed',
         startedAt: now,
         updatedAt: now,

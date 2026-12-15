@@ -3,6 +3,7 @@ import { chmod, mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/pr
 import { join, resolve } from 'node:path'
 import type { AuditCheckpoint } from './AuditCheckpoint.js'
 import type { S3AuditAnchor } from './S3AuditAnchor.js'
+import { withFileLock } from './fileLock.js'
 
 /**
  * The recorded facts about one audited action.
@@ -101,7 +102,7 @@ export class AuditTrail {
   }): Promise<AuditEntry> {
     await mkdir(join(this.file, '..'), { recursive: true })
     const lockPath = `${this.file}.lock`
-    const { entry, entries } = await withLock(lockPath, async () => {
+    const { entry, entries } = await withFileLock(lockPath, async () => {
       const entries = await this.read()
       const previousHash = entries.length > 0 ? entries[entries.length - 1].hash : AUDIT_GENESIS
       const content: Omit<AuditEntry, 'hash'> = {
@@ -231,46 +232,6 @@ export class AuditTrail {
     return { valid: true, entries }
   }
 
-}
-
-const LOCK_TIMEOUT_MS = 10_000
-const LOCK_WAIT_MS = 10
-
-function waitForLock(): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, LOCK_WAIT_MS))
-}
-
-/**
- * Run an action under an exclusive lock file.
- *
- * The lock goes away when the action finishes or throws. A lock left behind
- * by a killed process reports as a timeout, so nothing waits on it forever.
- */
-async function withLock<T>(lockPath: string, action: () => Promise<T>): Promise<T> {
-  const started = Date.now()
-  let acquired = false
-
-  while (!acquired) {
-    try {
-      const handle = await open(lockPath, 'wx', 0o600)
-      await handle.close()
-      acquired = true
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-        throw error
-      }
-      if (Date.now() - started >= LOCK_TIMEOUT_MS) {
-        throw new Error(`Timed out waiting for audit lock: ${lockPath}`)
-      }
-      await waitForLock()
-    }
-  }
-
-  try {
-    return await action()
-  } finally {
-    await rm(lockPath, { force: true })
-  }
 }
 
 /** The subject lines the engine records, so callers cannot invent them. */
