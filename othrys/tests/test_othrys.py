@@ -69,9 +69,12 @@ def test_seatbelt_profile_has_narrow_process_and_filesystem_rules(tmp_path: Path
 
     assert "(allow process*)" not in profile
     assert "(allow mach-lookup)" not in profile
-    assert "(allow file-read*)" in profile
+    # Reads are an allowlist: no bare file-read grant, and the workdir is one
+    # of the allowed roots.
+    assert "(allow file-read*)" not in profile
+    assert f'(subpath "{tmp_path.resolve()}")' in profile
+    assert '(literal "/")' in profile
     assert "(deny file-read* (subpath" in profile
-    assert '(subpath "/dev")' not in profile
     assert '(literal "/dev/null")' in profile
 
 

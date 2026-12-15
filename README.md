@@ -193,9 +193,10 @@ vocabulary, the boundary, and the troubleshooting table.
 
 Runtime note: Python Titan workers, their tool subprocesses, and target verification use macOS
 Seatbelt or Linux bubblewrap (`bwrap`); if the platform sandbox is unavailable, those operations
-fail closed. The engine limits worker writes to each Titan's declared roots and filters inherited
-environment variables. Workers retain broad read access, may load settings from the workdir's `.env`,
-and reach the network for provider requests.
+fail closed. The engine limits worker writes to each Titan's declared roots, reads only its runtime,
+toolchains, workdir, and declared roots, and filters inherited environment variables. The rest of
+the home directory is unreadable. Workers may load settings from the workdir's `.env` and reach the
+network for provider requests.
 Set `OTHRYS_WORKER_NETWORK=deny` to run a worker without network access; the sandbox then denies
 the network, and a provider call fails instead of leaking traffic. Use a trusted Othrys installation
 and workdir. `--dry-run` skips Titan/provider execution and
@@ -438,8 +439,11 @@ Remaining risks are:
   restrict that access to the provider endpoint. A compromised worker could make other
   network requests. `OTHRYS_WORKER_NETWORK=deny` removes egress, and a provider call
   that needs it then fails.
-- The Seatbelt/bubblewrap sandbox permits broad host reads except for its protected
-  paths. A stronger read boundary remains future hardening.
+- The Seatbelt/bubblewrap sandbox reads through an allowlist: the OS runtime, the
+  installed toolchains, the worker's Python environment, the workdir, and the
+  declared write roots. Everything else stays unreadable, including the rest of
+  the home directory. The sandbox still masks credential stores that fall inside
+  a readable root, such as a home directory under a temporary path.
 - End-to-end provider-backed runs depend on configured provider credentials or a
   local `llama-server`; `--dry-run` skips live model reasoning and
   cannot detect provider, prompt, or Titan-response regressions.
@@ -566,6 +570,8 @@ retention period that meets your policy. An unavailable or incomplete configured
 [`docs/REMEDIATION-REPORT.md`](docs/REMEDIATION-REPORT.md) documents repository remediations with
 evidence and residual risks. The report covers engine context propagation, a single canonical
 routing table, and follow-on findings with per-finding impact, root cause, and verification.
+[`docs/REMEDIATION-2026-12-15.md`](docs/REMEDIATION-2026-12-15.md) records the sandbox read-boundary
+and public audit-list wrapper remediation, its acceptance criteria, validation commands, and residual risks.
 [`docs/REMEDIATION-2026-11-17.md`](docs/REMEDIATION-2026-11-17.md) records the runtime
 remediation of the Titan dispatch and provider paths. Supporting detail lives in
 [`docs/REMEDIATION.md`](docs/REMEDIATION.md), [`docs/CI-GUARDRAIL.md`](docs/CI-GUARDRAIL.md),

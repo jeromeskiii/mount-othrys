@@ -362,6 +362,8 @@ Read them back with the CLI:
 ```sh
 ./bin/mount-othrys runs list --workdir /path/to/project
 ./bin/mount-othrys runs show <run-id> --workdir /path/to/project
+./bin/mount-othrys audit list --workdir /path/to/project
+./bin/mount-othrys audit list --workdir /path/to/project --run <run-id> --json
 ./bin/mount-othrys audit-verify --workdir /path/to/project
 ```
 
@@ -563,7 +565,8 @@ attacker controlling the operator account could forge this local inbox.
 | `--worker-budget-seconds <seconds>` | cap aggregate worker and retry time (default 600 seconds); target verification has its own limits |
 | `--json` | emit the result as JSON |
 | `runs list\|show\|ruling\|audit-sample\|retry\|clean` | inspect runs and sample separate rulings |
-| `audit-verify` | verify the hash-chained audit trail |
+| `audit list` | list local hash-chained audit events; filter by `--run` or `--correlation` |
+| `audit-verify` | verify the hash-chained audit trail, checkpoint, and remote anchor coverage |
 | `config show\|set\|path` | read and write engine settings |
 | `status` | report which Titans and venvs are present |
 | `titan [name]` | describe one Titan, or list them all |

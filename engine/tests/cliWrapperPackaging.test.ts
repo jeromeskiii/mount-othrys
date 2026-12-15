@@ -1,9 +1,11 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { appendFile, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { AuditTrail } from '../src/storage/AuditTrail'
 
 /**
  * P0-1 regression coverage.
@@ -78,5 +80,26 @@ describe('CLI wrapper packaging (P0-1)', () => {
 
     expect(status).not.toBe(0)
     expect(output).toContain('npm run build')
+  })
+
+  it('passes audit list through the operator wrapper and keeps the broken-trail refusal', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'othrys-wrapper-audit-'))
+    const trail = new AuditTrail(workdir)
+    await trail.append({ subject: 'run_a', action: 'run.started', operator: 'cli', correlationId: 'corr_a' })
+
+    const listed = execFileSync(wrapper, ['audit', 'list', '--workdir', workdir, '--json'], { encoding: 'utf8' })
+    expect(JSON.parse(listed)).toMatchObject([{ subject: 'run_a', correlationId: 'corr_a' }])
+
+    await appendFile(trail.path, 'not json\n')
+    const refused = spawnSync(wrapper, ['audit', 'list', '--workdir', workdir], { encoding: 'utf8' })
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).toBe('')
+    expect(refused.stderr).toContain('audit trail is broken at entry 1')
+  })
+
+  it('still rejects an unknown wrapper command', () => {
+    const result = spawnSync(wrapper, ['not-a-command'], { encoding: 'utf8' })
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain('Unknown command: not-a-command')
   })
 })
