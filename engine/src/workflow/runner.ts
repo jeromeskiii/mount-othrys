@@ -338,6 +338,7 @@ export class WorkflowRunner {
           workdir: options.workdir,
           rootDir: options.rootDir,
           sandbox: !options.verifyHost,
+          signal: options.signal,
           ...(customCommands ? { commands: customCommands } : {}),
           ...(fileChecks ? { fileChecks } : {}),
         })

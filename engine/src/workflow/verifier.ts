@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, lstat, mkdtemp, open, readdir, readFile, realpath, rm } from 'node:fs/promises'
@@ -89,6 +89,8 @@ export interface VerifyOptions {
   /** Run target commands in the current host environment when enabled by the caller. */
   sandbox?: boolean
   fileChecks?: Array<{ name: string; path: string; shouldExist: boolean }>
+  /** Cancels a running target command and its process group. */
+  signal?: AbortSignal
 }
 
 interface VerificationCommand {
@@ -158,6 +160,10 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
   const capturedAt = new Date().toISOString()
 
   for (const command of commands) {
+    if (options.signal?.aborted) {
+      checks.push(makeCheck('verification', 'failed', 'Verification cancelled by caller'))
+      break
+    }
     if (!command.argv) {
       checks.push(makeCheck(command.name, 'failed', command.reason ?? 'Refused: command is not permitted'))
       continue
@@ -170,12 +176,15 @@ export async function runVerifications(options: VerifyOptions): Promise<Verifica
         command.timeout ?? DEFAULT_TIMEOUT_MS,
         options.rootDir,
         options.sandbox !== false,
+        options.signal,
       )
       checks.push(makeCheck(command.name, 'passed', (stdout || stderr || '').trim().slice(0, 500)))
     } catch (err: unknown) {
-      const error = err as { stdout?: string; stderr?: string; code?: string | number }
+      const error = err as { stdout?: string; stderr?: string; code?: string | number; message?: string }
       const status = classifyVerificationFailure(command.argv, error)
-      const rawDetail = (error.stderr || error.stdout || `exit code ${error.code ?? 1}`).trim().slice(0, 500)
+      const synthetic = error.code === 'EABORT' || error.code === 'ETIMEDOUT'
+      const rawDetail = (error.stderr || error.stdout || (synthetic ? error.message : '')
+        || `exit code ${error.code ?? 1}`).trim().slice(0, 500)
       const detail = status === 'blocked'
         ? `Blocked: required verification tooling is unavailable for ${command.argv[0]}. Install/configure the missing executable and rerun the canonical target check. ${rawDetail}`
         : rawDetail
@@ -521,47 +530,113 @@ async function runVerificationCommand(
   timeoutMs: number,
   rootDir = resolve(import.meta.dirname, '../../..'),
   sandboxed: boolean,
+  signal?: AbortSignal,
 ): Promise<{ stdout: string; stderr: string }> {
-  if (!sandboxed) {
-    return execFileAsync(argv[0], argv.slice(1), {
-      cwd: workdir,
-      env: process.env,
-      timeout: timeoutMs,
-      maxBuffer: 5 * 1024 * 1024,
-    })
-  }
-
   const repositoryRoot = resolve(import.meta.dirname, '../../..')
-  const pythonRoot = existsSync(join(rootDir, 'othrys', 'src')) ? rootDir : repositoryRoot
+  const pythonRoot = sandboxed && existsSync(join(rootDir, 'othrys', 'src')) ? rootDir : repositoryRoot
   const pythonPath = join(pythonRoot, 'othrys', 'src')
   const existingPythonPath = process.env.PYTHONPATH
-  const sandboxTmp = await mkdtemp(join(tmpdir(), 'mount-othrys-verify-'))
-  const env: NodeJS.ProcessEnv = {
+  const sandboxTmp = sandboxed ? await mkdtemp(join(tmpdir(), 'mount-othrys-verify-')) : undefined
+  const env: NodeJS.ProcessEnv = sandboxed ? {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     LANG: process.env.LANG,
     LC_ALL: process.env.LC_ALL,
     TMPDIR: sandboxTmp,
     PYTHONPATH: existingPythonPath ? `${pythonPath}:${existingPythonPath}` : pythonPath,
-  }
-  const runnerArgs = [
+  } : process.env
+  const command = sandboxed ? (process.env.OTHRYS_PYTHON ?? 'python3') : argv[0]!
+  const args = sandboxed ? [
     '-m', 'othrys.sandbox_runner',
     '--workdir', workdir,
     '--timeout', String(Math.max(1, Math.ceil(timeoutMs / 1000))),
-    '--write-path', sandboxTmp,
+    '--write-path', sandboxTmp!,
     '--',
     ...argv,
-  ]
-  try {
-    return await execFileAsync(process.env.OTHRYS_PYTHON ?? 'python3', runnerArgs, {
+  ] : argv.slice(1)
+
+  const removeTemp = async (): Promise<void> => {
+    if (sandboxTmp) await rm(sandboxTmp, { recursive: true, force: true }).catch(() => {})
+  }
+
+  return new Promise((resolveResult, rejectResult) => {
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timedOut = false
+    let aborted = false
+    const child = spawn(command, args, {
       cwd: workdir,
       env,
-      timeout: timeoutMs,
-      maxBuffer: 5 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // A worker started by the command must die with it: the group kill below
+      // reaches children that the direct pid never names.
+      detached: process.platform !== 'win32',
     })
-  } finally {
-    await rm(sandboxTmp, { recursive: true, force: true }).catch(() => {})
-  }
+
+    const killGroup = (): void => {
+      try {
+        if (child.pid !== undefined && process.platform !== 'win32') {
+          process.kill(-child.pid, 'SIGKILL')
+          return
+        }
+      } catch {
+        // Fall through to the direct child when the group already exited.
+      }
+      child.kill('SIGKILL')
+    }
+
+    const onAbort = (): void => {
+      aborted = true
+      killGroup()
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true
+      killGroup()
+    }, timeoutMs)
+
+    const finish = (error?: Error): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      // Delete the temp directory only after the process closed, never while a
+      // child may still hold a handle to it.
+      void removeTemp().finally(() => {
+        if (error) rejectResult(error)
+        else resolveResult({ stdout, stderr })
+      })
+    }
+
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
+
+    child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString() })
+    child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
+    child.on('error', error => finish(Object.assign(error, { stdout, stderr })))
+    child.on('close', (code, killedBy) => {
+      if (aborted) {
+        finish(Object.assign(new Error('Verification cancelled by caller'), {
+          code: 'EABORT', stdout, stderr,
+        }))
+        return
+      }
+      if (timedOut || (killedBy === 'SIGKILL' && code === null)) {
+        finish(Object.assign(new Error(`Command timed out after ${timeoutMs}ms`), {
+          code: 'ETIMEDOUT', stdout, stderr,
+        }))
+        return
+      }
+      if (code !== 0) {
+        finish(Object.assign(new Error(stderr || stdout || `exit code ${code ?? 'unknown'}`), {
+          code: code ?? 1, stdout, stderr,
+        }))
+        return
+      }
+      finish()
+    })
+  })
 }
 
 async function defaultCommands(workdir: string): Promise<VerificationCommand[]> {
