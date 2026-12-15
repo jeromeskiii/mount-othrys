@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AuditEntry } from './AuditTrail.js'
@@ -83,6 +83,26 @@ export class AuditCheckpoint {
     }
     await writeFile(this.file, `${JSON.stringify(entry)}\n`, { flag: 'a', mode: 0o600 })
     await chmod(this.file, 0o600)
+  }
+
+  /**
+   * Replace the checkpoint with a complete entry list, atomically.
+   *
+   * Used only when the trail records a repair and this checkpoint already
+   * matches the surviving prefix: a divergent checkpoint is evidence, and
+   * `audit-verify` must keep reporting it rather than seeing it overwritten.
+   */
+  async replace(entries: AuditEntry[]): Promise<void> {
+    await mkdir(this.directory, { recursive: true, mode: 0o700 })
+    const temporary = join(this.directory, `.audit.${process.pid}.${randomUUID()}.tmp`)
+    try {
+      await writeFile(temporary, entries.map(record => `${JSON.stringify(record)}\n`).join(''), { mode: 0o600 })
+      await chmod(temporary, 0o600)
+      await rename(temporary, this.file)
+      await chmod(this.file, 0o600)
+    } finally {
+      await rm(temporary, { force: true })
+    }
   }
 
   /**
