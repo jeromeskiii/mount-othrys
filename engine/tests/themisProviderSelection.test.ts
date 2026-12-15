@@ -25,7 +25,7 @@ describe('themis provider selection', () => {
 
     expect(result.passed).toBe(true)
     expect(result.output).toBe('hosted answer')
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://api.openai.com/v1/chat/completions')
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer test-key')
   })
@@ -47,7 +47,7 @@ describe('themis provider selection', () => {
 
     expect(result.passed).toBe(true)
     expect(result.output).toBe('local answer')
-    const [url] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:8080/v1/chat/completions')
   })
 
@@ -65,7 +65,7 @@ describe('themis provider selection', () => {
     })
     const result = await adapter.execute(input)
     expect(result.output).toBe('martllm answer')
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://api.martllm.com/v1/chat/completions')
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer test-martllm-key')
     expect(JSON.parse(init.body as string).model).toBe('vendor/model')
@@ -88,7 +88,7 @@ describe('themis provider selection', () => {
 
     expect(result.passed).toBe(true)
     expect(result.output).toBe('anthropic answer')
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://api.anthropic.com/v1/messages')
     expect((init.headers as Record<string, string>)['x-api-key']).toBe('anthropic-key')
     vi.unstubAllGlobals()

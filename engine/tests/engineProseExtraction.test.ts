@@ -50,7 +50,7 @@ describe('engine prose extraction', () => {
     const source = ['export function go() {', '  return 1', '}'].join('\n')
     const rendered = renderProse(source)
 
-    expect(rendered.every(line => line === '')).toBe(true)
+    expect(rendered.every((line: string) => line === '')).toBe(true)
   })
 
   it('blanks a keyword that a prose linter would read as an adverb', () => {
@@ -81,7 +81,7 @@ describe('engine prose extraction', () => {
       writeFileSync(join(root, '._main.test.ts'), 'not TypeScript source')
       writeFileSync(join(root, '._metadata-dir', 'nested.ts'), 'not source')
 
-      expect(collectSources(root).map(path => path.slice(root.length + 1))).toEqual([
+      expect(collectSources(root).map((path: string) => path.slice(root.length + 1))).toEqual([
         'main.ts',
       ])
     } finally {

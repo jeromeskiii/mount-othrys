@@ -20,9 +20,9 @@ function memoryS3(): { client: S3Client; objects: Map<string, string>; puts: Put
   const puts: PutObjectCommand['input'][] = []
   const client = {
     async send(command: PutObjectCommand | GetObjectCommand | ListObjectsV2Command): Promise<unknown> {
-      const input = command.input
-      const key = `${input.Bucket}/${input.Key}`
       if (command instanceof PutObjectCommand) {
+        const input = command.input
+        const key = `${input.Bucket}/${input.Key}`
         puts.push(input)
         if (objects.has(key)) {
           const error = new Error('already exists') as Error & { $metadata: { httpStatusCode: number } }
@@ -34,15 +34,19 @@ function memoryS3(): { client: S3Client; objects: Map<string, string>; puts: Put
         return {}
       }
       if (command instanceof GetObjectCommand) {
+        const input = command.input
+        const key = `${input.Bucket}/${input.Key}`
         const body = objects.get(key)
         if (body === undefined) throw new Error(`missing key: ${key}`)
         return { Body: { transformToString: async () => body } }
       }
-      const prefix = `${input.Bucket}/${input.Prefix}`
+      const input = command.input
+      const bucket = String(input.Bucket)
+      const prefix = `${bucket}/${input.Prefix}`
       return {
         Contents: [...objects.keys()]
           .filter(objectKey => objectKey.startsWith(prefix))
-          .map(objectKey => ({ Key: objectKey.slice(input.Bucket.length + 1) })),
+          .map(objectKey => ({ Key: objectKey.slice(bucket.length + 1) })),
         IsTruncated: false,
       }
     },
