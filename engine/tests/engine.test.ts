@@ -341,6 +341,21 @@ describe('ModeEngine', () => {
     expect(result.verification.checks[0]?.detail).toContain('No verification checks')
   })
 
+  it('treats file-only evidence as a requested check in supervised mode', async () => {
+    const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-file-verify-'))
+    await writeFile(join(workdir, 'artifact.txt'), 'ready')
+    const adapters = new Map<string, TitanAdapter>([[TitanMode.TALOS, new FakeAdapter()]])
+    const engine = new ModeEngine({ adapters, rootDir: process.cwd() })
+    const result = await engine.run('hello', {
+      workdir, autonomyPhase: 'supervised', verifyFiles: ['artifact.txt', 'absent.txt'],
+    })
+    expect(result.status).toBe('failed')
+    expect(result.verification.checks).toEqual([
+      expect.objectContaining({ name: 'file:artifact.txt', status: 'passed' }),
+      expect.objectContaining({ name: 'file:absent.txt', status: 'failed' }),
+    ])
+  })
+
   it('marks a completed adapter as failed when target verification fails', async () => {
     const workdir = await mkdtemp(join(tmpdir(), 'mount-othrys-failed-verify-'))
     await writeFile(join(workdir, 'package.json'), JSON.stringify({

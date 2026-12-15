@@ -112,13 +112,14 @@ program
   .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-file <path>', 'require a workdir-relative file after execution (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
   .option('--dry-run', 'skip Titan execution and only run requested verification')
   .option('--grant-tool <tool>', 'narrow this run to a Python tool (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--grant-write-path <dir>', 'existing relative directory this run may write (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--grant-reason <text>', 'operator reason for the temporary grant')
   .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
-  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
+  .action(async (message: string, opts: { json?: boolean; execute?: boolean; verify?: boolean; verifyCommand?: string[]; verifyFile?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
     const taskGrant = taskGrantFromCli(opts)
     if (taskGrant && !opts.execute) throw new Error('Task grants require route --execute')
     const result = route(message)
@@ -144,6 +145,7 @@ program
         workdir,
         verifyTarget: opts.verify,
         verifyCommands: opts.verifyCommand,
+        verifyFiles: opts.verifyFile,
         verifyHost: opts.verifyHost,
         dryRun: opts.dryRun,
         autonomyPhase: autonomyFromCli(opts.autonomy),
@@ -235,6 +237,7 @@ program
   .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-file <path>', 'require a workdir-relative file after execution (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; use only for trusted workdirs')
   .option('--dry-run', 'skip Titan execution and only run requested verification')
   .option('--json', 'output as JSON')
@@ -242,7 +245,7 @@ program
   .option('--grant-write-path <dir>', 'existing relative directory this run may write (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--grant-reason <text>', 'operator reason for the temporary grant')
   .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
-  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; json?: boolean; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
+  .action(async (message: string, opts: { titan?: string; verify?: boolean; verifyCommand?: string[]; verifyFile?: string[]; verifyHost?: boolean; dryRun?: boolean; workdir?: string; json?: boolean; retries?: string; workerBudgetSeconds?: string; autonomy?: string } & GrantCliOptions) => {
     if (opts.titan) {
       try {
         getTitan(opts.titan)
@@ -260,6 +263,7 @@ program
       titanOverride: opts.titan,
       verifyTarget: opts.verify,
       verifyCommands: opts.verifyCommand,
+      verifyFiles: opts.verifyFile,
       verifyHost: opts.verifyHost,
       dryRun: opts.dryRun,
       autonomyPhase: autonomyFromCli(opts.autonomy),
@@ -470,6 +474,7 @@ runsCmd
   .option('--retries <count>', 'retry transient worker failures (0-3)', '0')
   .option('--verify', 'run target project build, test, and lint scripts after execution')
   .option('--verify-command <command>', 'add a custom target verification command (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
+  .option('--verify-file <path>', 'require a workdir-relative file after execution (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--verify-host', 'run target verification on the host; trusted workdirs only')
   .option('--worker-budget-seconds <seconds>', 'total worker/retry wall-clock limit (default: 600)')
   .option('--json', 'output as JSON')
@@ -477,7 +482,7 @@ runsCmd
   .option('--grant-write-path <dir>', 'reauthorize an existing relative write directory (repeatable)', (val: string, prev: string[] = []) => [...prev, val])
   .option('--grant-reason <text>', 'reason for this retry grant')
   .option('--grant-ttl-seconds <seconds>', 'grant lifetime, maximum 600 (default: 300)')
-  .action(async (id: string, opts: { workdir?: string; retries?: string; json?: boolean; workerBudgetSeconds?: string; verify?: boolean; verifyCommand?: string[]; verifyHost?: boolean } & GrantCliOptions) => {
+  .action(async (id: string, opts: { workdir?: string; retries?: string; json?: boolean; workerBudgetSeconds?: string; verify?: boolean; verifyCommand?: string[]; verifyFile?: string[]; verifyHost?: boolean } & GrantCliOptions) => {
     const workdir = resolveWorkdir(opts.workdir)
     const journal = new FileRunJournal(workdir)
     await journal.reconcileInterrupted()
@@ -510,6 +515,7 @@ runsCmd
       ...(priorGrant ? { retryGrantScope: priorGrant } : {}),
       verifyTarget: opts.verify,
       verifyCommands: opts.verifyCommand,
+      verifyFiles: opts.verifyFile,
       verifyHost: opts.verifyHost,
       signal: cancellation.signal,
       maxAttempts: attemptsFromRetries(opts.retries),

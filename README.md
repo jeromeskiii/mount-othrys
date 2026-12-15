@@ -251,6 +251,10 @@ MARTLLM_API_KEY=... OTHRYS_PROVIDER=martllm OTHRYS_MARTLLM_MODEL=<vendor/model> 
 # Discovered target checks still run too.
 ./bin/mount-othrys ask --verify-command "cargo test -p jj-lib" --workdir <project> "fix the bug"
 
+# Require an output file to exist after execution (repeatable; relative to workdir).
+# Also supported by route --execute and runs retry; discovered checks still run.
+./bin/mount-othrys ask --verify-file reports/result.json --workdir <project> "create report"
+
 # Validate a target without invoking a provider-backed Titan
 ./bin/mount-othrys ask --dry-run --verify --workdir <project> "verify this project"
 
