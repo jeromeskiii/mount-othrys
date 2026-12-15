@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { resolve } from 'node:path'
+import { mkdir, rm } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { TitanConfig, TitanMode, ALLOWED_TOOLS_ENV_VAR, WRITABLE_PATHS_ENV_VAR } from '../modes/types.js'
 import { TitanInput, TitanOutput } from './types.js'
 import { CONTEXT_ENV_VAR, serializeEngineContext } from './engineContext.js'
@@ -23,6 +24,30 @@ export const SIBLING_TITAN_DIRS = ['atlas', 'coeus', 'iapetus', 'talos', 'kronos
 const SHARED_SOURCE_DIR = resolve(import.meta.dirname, '../../../othrys/src')
 const TOOL_EVENT_STREAM_ENV = 'OTHRYS_EVENT_STREAM'
 const TOOL_EVENT_PREFIX = '\x1eOTHRYS_TOOL_EVENT:'
+
+/**
+ * One run-scoped temp directory, relative to the workdir.
+ *
+ * A worker inherits the host TMPDIR unless the engine names its own, which lets
+ * one run's scratch files land outside every sandbox grant or collide with a
+ * concurrent run. The correlation id makes the directory attributable; every
+ * other character is replaced so a correlation id can never name a path.
+ */
+export function workerTempRelativePath(correlationId?: string): string {
+  const label = (correlationId ?? `pid_${process.pid}`).replace(/[^a-zA-Z0-9._-]/g, '_')
+  return join('.sisyphus', 'tmp', `run_${label}`)
+}
+
+/** Absolute per-run temp directory inside the workdir. */
+export function workerTempDirectory(workdir: string, correlationId?: string): string {
+  return resolve(workdir, workerTempRelativePath(correlationId))
+}
+
+/** The write roots a worker receives: its declared or granted roots plus its temp root. */
+export function workerWriteRoots(titan: TitanConfig, input: TitanInput, tempRoot?: string): string[] {
+  const declared = input.taskGrant?.writePaths ?? titan.writablePaths
+  return [...new Set([...declared, ...(tempRoot ? [tempRoot] : [])])]
+}
 
 const INHERITED_WORKER_ENV = [
   'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'TZ', 'VIRTUAL_ENV',
@@ -164,11 +189,13 @@ export function buildTitanInvocation(
   // the request, and always present. The worker treats its absence as
   // "unrestricted", so an omitted variable would re-open the hole without a word.
   env[ALLOWED_TOOLS_ENV_VAR] = (input.taskGrant?.tools ?? resolveAllowedTools(titan.mode)).join(',')
-  env[WRITABLE_PATHS_ENV_VAR] = (input.taskGrant?.writePaths ?? titan.writablePaths).join(',')
+  env[WRITABLE_PATHS_ENV_VAR] = workerWriteRoots(titan, input).join(',')
   if (input.onToolEvent) env[TOOL_EVENT_STREAM_ENV] = '1'
   if (input.correlationId) {
     env.OTHRYS_CORRELATION_ID = input.correlationId
   }
+  // Keep scratch files inside the workdir and inside one sandbox grant.
+  if (input.workdir) env.TMPDIR = workerTempDirectory(input.workdir, input.correlationId)
 
   return { pythonBin, args, env, cwd: input.workdir ?? rootDir }
 }
@@ -210,10 +237,11 @@ export async function spawnPythonTitan(
     // the worker off the network.
     sandboxArgs.push('--allow-network')
   }
-  const writeRoots = input.taskGrant
-    ? [...new Set([...input.taskGrant.writePaths, '.sisyphus/'])]
-    : titan.writablePaths
-  for (const path of writeRoots) sandboxArgs.push('--write-path', path)
+  const tempRoot = input.workdir ? workerTempRelativePath(input.correlationId) : undefined
+  if (input.workdir) {
+    await mkdir(workerTempDirectory(input.workdir, input.correlationId), { recursive: true, mode: 0o700 })
+  }
+  for (const path of workerWriteRoots(titan, input, tempRoot)) sandboxArgs.push('--write-path', path)
   for (const name of Object.keys(env)) sandboxArgs.push('--pass-env', name)
   sandboxArgs.push('--', pythonBin, ...args)
   const sandboxEnv = {
@@ -251,9 +279,20 @@ export async function spawnPythonTitan(
       settled = true
       clearTimeout(timeoutHandle)
       input.signal?.removeEventListener('abort', abort)
-      // The network posture belongs in the run record, so a reader can tell
-      // whether the worker had egress.
-      resolveResult({ ...result, metadata: { ...result.metadata, workerNetwork } })
+      const settle = (): void => {
+        // The network posture belongs in the run record, so a reader can tell
+        // whether the worker had egress.
+        resolveResult({ ...result, metadata: { ...result.metadata, workerNetwork } })
+      }
+      // Scratch space belongs to one run. Remove it once the worker settles,
+      // so a later run cannot read this run's temp files by guessing the path.
+      if (tempRoot && input.workdir) {
+        void rm(workerTempDirectory(input.workdir, input.correlationId), { recursive: true, force: true })
+          .catch(() => {})
+          .finally(settle)
+      } else {
+        settle()
+      }
     }
 
     if (input.signal?.aborted) {
