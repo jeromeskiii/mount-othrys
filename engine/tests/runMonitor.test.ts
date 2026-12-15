@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { FileRunJournal, createRunId } from '../src/storage/RunJournal'
 import { FileRulingRegister, createRuling } from '../src/storage/RulingRegister'
 import { TitanMode, WorkflowPhase, type WorkflowResult } from '../src/modes/types'
-import { escalationDirectory, listEscalations, monitorRunEvidence } from '../src/workflow/RunMonitor'
+import { acknowledgeEscalation, escalationDirectory, listEscalations, monitorRunEvidence } from '../src/workflow/RunMonitor'
 
 async function fixture(status: 'completed' | 'needs_review') {
   const workdir = await mkdtemp(join(tmpdir(), 'othrys-monitor-target-'))
@@ -36,6 +36,42 @@ async function fixture(status: 'completed' | 'needs_review') {
 }
 
 describe('out-of-band run monitor', () => {
+  it('acknowledges one alert without erasing evidence or suppressing a different code', async () => {
+    const { workdir, alertBaseDir, id, journal, ruling } = await fixture('needs_review')
+    const options = { rate: 0, seed: 'fixed', alertBaseDir }
+    const first = await monitorRunEvidence(workdir, options)
+    const original = await readFile(join(first.alertDirectory, `${id}--needs_review.json`), 'utf8')
+    const originalRun = await journal.get(id)
+    const originalRuling = await ruling.get(id)
+    const acknowledged = await acknowledgeEscalation(workdir, id, 'needs_review', 'Reviewed by operator', alertBaseDir)
+    expect(acknowledged).toMatchObject({ runId: id, code: 'needs_review', acknowledgement: { reason: 'Reviewed by operator' } })
+    expect((await listEscalations(workdir, alertBaseDir))[0]).toEqual(acknowledged)
+    const again = await monitorRunEvidence(workdir, options)
+    expect(again).toMatchObject({ status: 'acknowledged', newAlerts: [], existingAlerts: 0 })
+    expect(await readFile(join(first.alertDirectory, `${id}--needs_review.json`), 'utf8')).toBe(original)
+    expect(await journal.get(id)).toEqual(originalRun)
+    expect(await ruling.get(id)).toEqual(originalRuling)
+
+    const path = join(workdir, '.sisyphus', 'runs', `${id}.json`)
+    const record = JSON.parse(await readFile(path, 'utf8'))
+    record.output = 'tampered output'
+    await writeFile(path, JSON.stringify(record))
+    const fresh = await monitorRunEvidence(workdir, { ...options, rate: 1 })
+    expect(fresh.status).toBe('escalated')
+    expect(fresh.newAlerts).toEqual([expect.objectContaining({ runId: id, code: 'output_mismatch' })])
+  })
+
+  it('refuses to acknowledge absent or duplicate alerts and fails closed on a damaged acknowledgement', async () => {
+    const { workdir, alertBaseDir, id } = await fixture('needs_review')
+    await expect(acknowledgeEscalation(workdir, id, 'needs_review', 'Reviewed', alertBaseDir)).rejects.toThrow('not found')
+    await monitorRunEvidence(workdir, { rate: 0, alertBaseDir })
+    await expect(acknowledgeEscalation(workdir, id, 'needs_review', '  ', alertBaseDir)).rejects.toThrow('reason')
+    await acknowledgeEscalation(workdir, id, 'needs_review', 'Reviewed', alertBaseDir)
+    await expect(acknowledgeEscalation(workdir, id, 'needs_review', 'Again', alertBaseDir)).rejects.toThrow('already acknowledged')
+    const dir = escalationDirectory(workdir, alertBaseDir)
+    await writeFile(join(dir, `.${id}--needs_review.ack.json`), '{bad json')
+    await expect(monitorRunEvidence(workdir, { rate: 0, alertBaseDir })).rejects.toThrow('Invalid acknowledgement')
+  })
   it('escalates review-required runs even when random sampling selects none', async () => {
     const { workdir, alertBaseDir, id, journal, ruling } = await fixture('needs_review')
     const originalRun = await journal.get(id)

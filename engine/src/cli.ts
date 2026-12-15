@@ -9,7 +9,7 @@ import { WorkflowRunner, workflowSucceeded, type AutonomyPhase } from './workflo
 import { surveyTarget } from './workflow/TargetSurvey.js'
 import { assertInstallationAutonomyPolicy, TITAN_AUTONOMY_CEILINGS } from './workflow/AutonomyPolicy.js'
 import { checkPromotionReadiness } from './workflow/PromotionReadiness.js'
-import { listEscalations, monitorRunEvidence } from './workflow/RunMonitor.js'
+import { acknowledgeEscalation, listEscalations, monitorRunEvidence } from './workflow/RunMonitor.js'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { TaskGrant } from './workflow/TaskGrant.js'
 import { renderProgress } from './workflow/progress.js'
@@ -416,8 +416,8 @@ runsCmd
           console.log(`Monitor: ${report.status}; audited ${report.audit.audited}/${report.audit.sampled} sampled runs`)
           console.log(`Escalations: ${report.newAlerts.length} new, ${report.existingAlerts} existing (${report.alertDirectory})`)
         }
-        if (report.status === 'escalated') process.exitCode = 1
-        else if (!opts.watch && report.status === 'not_run') process.exitCode = 2
+        process.exitCode = report.status === 'escalated' ? 1
+          : !opts.watch && report.status === 'not_run' ? 2 : 0
         if (!opts.watch || controller.signal.aborted) break
         try {
           await wait(interval * 1000, undefined, { signal: controller.signal })
@@ -433,7 +433,7 @@ runsCmd
     }
   })
 
-runsCmd
+const escalationsCmd = runsCmd
   .command('escalations')
   .description('List redacted alerts from the independent operator inbox')
   .option('--workdir <dir>', 'working directory', '.')
@@ -441,7 +441,25 @@ runsCmd
   .action(async (opts: { workdir?: string; json?: boolean }) => {
     const alerts = await listEscalations(resolveWorkdir(opts.workdir))
     if (opts.json) console.log(JSON.stringify(alerts, null, 2))
-    else for (const alert of alerts) console.log(`${alert.runId}\t${alert.code}\t${alert.createdAt}`)
+    else for (const alert of alerts) {
+      console.log(`${alert.runId}\t${alert.code}\t${alert.createdAt}\t${alert.acknowledgement ? `acknowledged ${alert.acknowledgement.acknowledgedAt}` : 'active'}`)
+    }
+  })
+
+escalationsCmd
+  .command('ack')
+  .description('Acknowledge one alert while retaining its evidence')
+  .argument('<run-id>', 'run identifier')
+  .argument('<code>', 'alert code')
+  .requiredOption('--reason <text>', 'operator review reason (1-500 characters)')
+  .option('--workdir <dir>', 'working directory')
+  .option('--json', 'output as JSON')
+  .action(async (runId: string, code: string, opts: { reason: string; workdir?: string; json?: boolean }, command: Command) => {
+    const parentOptions = command.parent?.opts() as { workdir?: string; json?: boolean } | undefined
+    const workdir = opts.workdir ?? parentOptions?.workdir
+    const alert = await acknowledgeEscalation(resolveWorkdir(workdir), runId, code, opts.reason)
+    if (opts.json || parentOptions?.json) console.log(JSON.stringify(alert, null, 2))
+    else console.log(`Acknowledged ${alert.runId}/${alert.code} at ${alert.acknowledgement?.acknowledgedAt}`)
   })
 
 runsCmd

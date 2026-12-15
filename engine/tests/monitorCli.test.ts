@@ -68,6 +68,26 @@ describe('operator run monitor', () => {
     expect(JSON.parse(listed.stdout)).toEqual(report.newAlerts)
     expect((await journal.get(id))?.status).toBe('needs_review')
     expect((await ruling.get(id))?.verdict).toBe('needs_review')
+
+    const ack = spawnSync(wrapper, [
+      'runs', 'escalations', 'ack', id, 'needs_review', '--reason', 'Reviewed by operator',
+      '--workdir', workdir, '--json',
+    ], { encoding: 'utf8', env })
+    expect(ack.status, ack.stderr).toBe(0)
+    expect(JSON.parse(ack.stdout)).toMatchObject({
+      runId: id, code: 'needs_review', acknowledgement: { reason: 'Reviewed by operator' },
+    })
+    const repeated = spawnSync(wrapper, [
+      'runs', 'monitor', '--workdir', workdir, '--rate', '1', '--json',
+    ], { encoding: 'utf8', env })
+    expect(repeated.status).toBe(0)
+    expect(JSON.parse(repeated.stdout)).toMatchObject({ status: 'acknowledged', newAlerts: [], existingAlerts: 0 })
+    const after = spawnSync(wrapper, ['runs', 'escalations', '--workdir', workdir, '--json'], {
+      encoding: 'utf8', env,
+    })
+    expect(JSON.parse(after.stdout)).toMatchObject([
+      { runId: id, acknowledgement: { reason: 'Reviewed by operator' } },
+    ])
   })
 
   it('watches in a separate process and exits cleanly when stopped', async () => {
@@ -93,5 +113,55 @@ describe('operator run monitor', () => {
     expect(output.trim().split('\n').map(line => JSON.parse(line).status)).toEqual([
       'not_run', 'not_run',
     ])
+  })
+
+  it('clears a watch process exit status after its active alert is acknowledged', async () => {
+    const workdir = mkdtempSync(join(tmpdir(), 'othrys-monitor-watch-'))
+    const home = mkdtempSync(join(tmpdir(), 'othrys-monitor-home-'))
+    const id = createRunId()
+    const now = new Date().toISOString()
+    await new FileRunJournal(workdir).start({
+      id, prompt: 'private prompt', mode: 'talos', phase: WorkflowPhase.EXECUTE,
+      status: 'needs_review', startedAt: now, updatedAt: now,
+    })
+    const env = { ...process.env, HOME: home }
+    const child = spawn(wrapper, [
+      'runs', 'monitor', '--watch', '--interval-seconds', '1',
+      '--workdir', workdir, '--rate', '0', '--json',
+    ], { stdio: ['ignore', 'pipe', 'pipe'], env })
+    const statuses: string[] = []
+    let pending = ''
+    const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL')
+        rejectExit(new Error(`Monitor did not recover after acknowledgement: ${statuses}`))
+      }, 6_000)
+      child.stdout.on('data', (chunk: Buffer) => {
+        pending += chunk.toString()
+        while (pending.includes('\n')) {
+          const end = pending.indexOf('\n')
+          const line = pending.slice(0, end)
+          pending = pending.slice(end + 1)
+          const status = JSON.parse(line).status as string
+          statuses.push(status)
+          if (statuses.length === 1) {
+            const ack = spawnSync(wrapper, [
+              'runs', 'escalations', 'ack', id, 'needs_review', '--reason', 'Reviewed',
+              '--workdir', workdir,
+            ], { encoding: 'utf8', env })
+            if (ack.status !== 0) {
+              child.kill('SIGKILL')
+              clearTimeout(timer)
+              rejectExit(new Error(ack.stderr))
+            }
+          }
+          if (status === 'acknowledged') child.kill('SIGTERM')
+        }
+      })
+      child.on('error', error => { clearTimeout(timer); rejectExit(error) })
+      child.on('exit', code => { clearTimeout(timer); resolveExit(code) })
+    })
+    expect(statuses).toEqual(['escalated', 'acknowledged'])
+    expect(exitCode).toBe(0)
   })
 })

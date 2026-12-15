@@ -240,6 +240,7 @@ MARTLLM_API_KEY=... OTHRYS_PROVIDER=martllm OTHRYS_MARTLLM_MODEL=<vendor/model> 
 # In a separate terminal: sample completed runs and escalate policy refusals
 ./bin/mount-othrys runs monitor --watch --workdir <project> --rate 0.1
 ./bin/mount-othrys runs escalations --workdir <project>
+./bin/mount-othrys runs escalations ack <run-id> <code> --reason "reviewed" --workdir <project>
 
 # Narrow one Talos run to named tools and an existing write directory
 ./bin/mount-othrys ask --titan talos --workdir <project> \
@@ -293,6 +294,11 @@ The optional monitor runs outside worker execution. It samples journal/ruling
 consistency and flags review-required, interrupted, timed-out, and
 stalled runs without granting approval or changing rulings. It saves redacted alerts in the operator's home
 directory, not the target project.
+After reviewing an alert, acknowledge its exact run ID and code with a reason. The original alert
+remains on disk and `runs escalations` still lists it as acknowledged; the monitor no longer exits 1
+for that alert alone. A new code on the same run still escalates. `acknowledged` in the monitor
+report means findings remain but all their alerts have been acknowledged, **not** that the audit
+passed or the run was approved. Acknowledgements are one-time records, not edits to the run or ruling.
 
 Verification checks expose `status` as `passed`, `failed`, `blocked`, or `skipped`.
 `blocked` means a canonical target check could not run because required tooling was
