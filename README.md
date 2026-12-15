@@ -298,11 +298,12 @@ The optional monitor runs outside worker execution. It samples journal/ruling
 consistency and flags review-required, interrupted, timed-out, and
 stalled runs without granting approval or changing rulings. It saves redacted alerts in the operator's home
 directory, not the target project.
-After reviewing an alert, acknowledge its exact run ID and code with a reason. The original alert
-remains on disk and `runs escalations` still lists it as acknowledged; the monitor no longer exits 1
-for that alert alone. A new code on the same run still escalates. `acknowledged` in the monitor
-report means findings remain but all their alerts have been acknowledged, **not** that the audit
-passed or the run was approved. Acknowledgements are one-time records, not edits to the run or ruling.
+After reviewing an alert, run `runs escalations ack` with the exact run ID, the code, and a reason.
+The original alert stays on disk and `runs escalations` keeps listing it, marked acknowledged; the
+monitor stops exiting 1 for that alert alone. A different code on the same run still escalates.
+`acknowledged` means every current alert has an acknowledgement record. It does not mean the audit
+passed or that anyone approved the run. An acknowledgement is a one-time record; it never edits the
+run or its ruling.
 
 Verification checks expose `status` as `passed`, `failed`, `blocked`, or `skipped`.
 `blocked` means a canonical target check could not run because required tooling was
