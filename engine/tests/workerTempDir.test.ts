@@ -47,9 +47,10 @@ describe('per-run worker TMPDIR', () => {
     if (!isolationAvailable()) return
     const root = mkdtempSync(join(tmpdir(), 'othrys-worker-tmp-'))
     const workdir = join(root, 'project')
-    mkdirSync(join(root, 'faketitan', 'src'), { recursive: true })
     mkdirSync(workdir, { recursive: true })
-    writeFileSync(join(root, 'faketitan', 'src', 'faketitan.py'), [
+    // The module lives inside the workdir: bwrap mounts a tmpfs over /tmp, so
+    // a module beside the temp root would be invisible inside the sandbox.
+    writeFileSync(join(workdir, 'faketitan.py'), [
       'import json, os, pathlib',
       'target = pathlib.Path(os.environ["TMPDIR"]) / "probe.txt"',
       'target.write_text("written")',
@@ -67,7 +68,7 @@ describe('per-run worker TMPDIR', () => {
       const result = await spawnPythonTitan(titan, {
         prompt: 'write', workdir, correlationId: 'corr_spawn',
       }, root, {}, {}, { provider: 'humanizer', timeoutSeconds: 60 })
-      expect(result.passed, result.output).toBe(true)
+      expect(result.passed, `${result.output}\n${String(result.metadata?.stderr ?? '')}`).toBe(true)
       expect(result.output).toBe(join(tmp, 'probe.txt'))
       expect(existsSync(tmp)).toBe(false)
     } finally {
