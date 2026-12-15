@@ -72,6 +72,15 @@ def test_home_files_outside_the_allowlist_are_unreadable(tmp_path: Path) -> None
     assert "PRIVATE" not in result.stdout
 
 
+def test_read_roots_does_not_grant_the_home_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = Path.home().resolve()
+    monkeypatch.setattr(sandbox.sys, "path", [str(home)])
+
+    roots = sandbox._read_roots(tmp_path)
+
+    assert home not in roots
+
+
 def test_bwrap_builds_a_restricted_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The bubblewrap backend must not bind the host root read-only."""
     captured: list[list[str]] = []

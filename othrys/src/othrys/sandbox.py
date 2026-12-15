@@ -370,6 +370,10 @@ def _protected_paths(home: Path) -> tuple[Path, ...]:
     the second layer; the first is the read allowlist from `_read_roots`.
     """
     return (
+        # Seatbelt requires root read access to start macOS command-line
+        # programs. Mask the whole home directory after that broad runtime
+        # grant; project and explicit write roots remain readable outside it.
+        home,
         home / ".ssh",
         home / ".aws",
         home / ".azure",
@@ -427,6 +431,12 @@ def _read_roots(
             resolved = candidate.resolve()
         except OSError:
             continue
+        # A sys.path entry can be the home directory itself. Granting that
+        # directory as a subpath defeats the boundary by making every file in
+        # the home directory readable; worker runtimes must name a narrower
+        # directory instead.
+        if resolved == Path.home().resolve():
+            continue
         # Keep the path as written as well as its resolved target: on macOS
         # `/var`, `/tmp`, and `/etc` are symlinks, and a worker that opens a
         # path through one of those links needs read access to the link
@@ -467,6 +477,14 @@ def _seatbelt_profile(
     roots = write_paths if write_paths is not None else (workdir,)
     write_rules = " ".join(f'(subpath "{_quote(path)}")' for path in roots)
     read_roots = _read_roots(workdir, roots, executable_paths)
+    # macOS needs a root read grant to start a command-line tool. Re-grant only
+    # the allowlisted runtime/toolchain subtrees under $HOME after masking the
+    # home directory, so a user's ordinary files remain unreadable.
+    home_read_rules = " ".join(
+        f'(subpath "{_quote(path)}")'
+        for path in read_roots
+        if path.is_relative_to(home)
+    )
     # Programs stat the filesystem root itself and every ancestor of a path
     # they resolve (Node walks to `/Users` to realpath its own install). A
     # subpath rule for `/usr` does not match those directories, and startup
@@ -477,9 +495,13 @@ def _seatbelt_profile(
         for parent in Path(path).parents:
             if str(parent) != "/":
                 traversal.add(parent)
-    metadata_rules = " ".join(
+    traversal_rules = " ".join(
         f'(literal "{_quote(path)}")' for path in sorted(traversal)
     )
+    metadata_rules = f'(literal "/") {traversal_rules}'
+    # macOS command-line programs need read access to the filesystem root to
+    # start. `_protected_paths` masks the whole home directory afterward, so
+    # the runtime grant does not expose user files.
     read_rules = '(literal "/") ' + " ".join(
         f'(subpath "{_quote(path)}")' for path in read_roots
     )
@@ -501,6 +523,7 @@ def _seatbelt_profile(
         f'(allow file-read-metadata {metadata_rules})',
         f'(allow file-read* {read_rules})',
         f"(deny file-read* {deny_read_rules})",
+        *([f'(allow file-read* {home_read_rules})'] if home_read_rules else []),
         f'(allow file-write* {write_rules} (literal "/dev/null") (literal "/dev/zero"))',
     ))
 
