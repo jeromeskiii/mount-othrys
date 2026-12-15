@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { TitanRole, VerificationCheck, VerificationResult, WorkflowPhase, WorkflowResult } from '../modes/types.js'
 import { TitanAdapter, TitanInput } from '../adapters/types.js'
 import { Router } from '../router.js'
@@ -13,6 +13,7 @@ import { discoverSkills, SkillRegistry, workdirSkillsTrusted } from '../skills/i
 import { autonomyAllowed, TITAN_AUTONOMY_CEILINGS } from './AutonomyPolicy.js'
 import type { TitanMode } from '../modes/types.js'
 import { validateTaskGrant, type TaskGrant } from './TaskGrant.js'
+import { guardFilePath } from './tool-guard.js'
 
 export type AutonomyPhase = 'shadow' | 'supervised' | 'autonomous'
 
@@ -321,14 +322,16 @@ export class WorkflowRunner {
       if (shouldVerify && options.workdir && !result.metadata.cancelled) {
         this.eventBus?.emit('verification:start', { mode: routeResult.mode })
         const fileChecks = options.verifyFiles?.map(path => {
-          const root = resolve(options.workdir!)
-          const target = resolve(root, path)
-          const within = relative(root, target)
-          if (!path || path.includes('\0') || isAbsolute(path) || !within
-            || within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within)) {
+          if (!path || path.includes('\0') || isAbsolute(path)) {
             throw new Error(`--verify-file requires a relative file path inside the workdir: ${path}`)
           }
-          return { name: `file:${path}`, path: target, shouldExist: true }
+          // Same containment and symlink rules as every other guarded path;
+          // a required output file is not a special case.
+          const guarded = guardFilePath(path, options.workdir!)
+          if (!guarded.allowed) {
+            throw new Error(`--verify-file requires a relative file path inside the workdir: ${path} (${guarded.blockedReason})`)
+          }
+          return { name: `file:${path}`, path: resolve(options.workdir!, path), shouldExist: true }
         })
         const customCommands = options.verifyCommands?.map((command, index) => ({
           name: `custom-${index + 1}`,
@@ -338,6 +341,7 @@ export class WorkflowRunner {
           workdir: options.workdir,
           rootDir: options.rootDir,
           sandbox: !options.verifyHost,
+          signal: options.signal,
           ...(customCommands ? { commands: customCommands } : {}),
           ...(fileChecks ? { fileChecks } : {}),
         })

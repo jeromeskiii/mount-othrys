@@ -43,7 +43,7 @@ describe('AnthropicProvider', () => {
     expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 7, totalTokens: 18 })
     expect(result.metadata).toEqual({ workdir: '/tmp/project' })
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://example.test/v1/messages')
     expect(init.headers).toMatchObject({
       'content-type': 'application/json',
@@ -70,7 +70,7 @@ describe('AnthropicProvider', () => {
     await new AnthropicProvider({ apiKey: 'test-key', baseUrl: 'https://example.test/v1' })
       .complete({ messages: [{ role: 'user', content: 'hello' }] })
 
-    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('https://example.test/v1/messages')
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('https://example.test/v1/messages')
   })
 
   it('requires a non-system message', async () => {

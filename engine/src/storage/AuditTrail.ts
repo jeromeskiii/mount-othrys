@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto'
-import { chmod, mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { chmod, mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { AuditCheckpoint } from './AuditCheckpoint.js'
 import type { S3AuditAnchor } from './S3AuditAnchor.js'
+import { withFileLock } from './fileLock.js'
 
 /**
  * The recorded facts about one audited action.
@@ -101,52 +102,99 @@ export class AuditTrail {
   }): Promise<AuditEntry> {
     await mkdir(join(this.file, '..'), { recursive: true })
     const lockPath = `${this.file}.lock`
-    const { entry, entries } = await withLock(lockPath, async () => {
-      const entries = await this.read()
-      const previousHash = entries.length > 0 ? entries[entries.length - 1].hash : AUDIT_GENESIS
-      const content: Omit<AuditEntry, 'hash'> = {
-        subject: input.subject,
-        action: input.action,
-        operator: input.operator,
-        correlationId: input.correlationId ?? input.subject,
-        at: input.at ?? new Date().toISOString(),
-        previousHash,
+    const { entry, baseline } = await withFileLock(lockPath, async () => {
+      const { entries, damaged } = await this.readParsed()
+      const correlationId = input.correlationId ?? input.subject
+      const makeEntry = (
+        subject: string, action: string, operator: string, previousHash: string,
+      ): AuditEntry => {
+        const content: Omit<AuditEntry, 'hash'> = {
+          subject,
+          action,
+          operator,
+          correlationId,
+          at: input.at ?? new Date().toISOString(),
+          previousHash,
+        }
+        return { ...content, hash: hashAuditEntry(content) }
       }
-      const entry: AuditEntry = { ...content, hash: hashAuditEntry(content) }
-      await writeFile(this.file, `${JSON.stringify(entry)}\n`, { flag: 'a', mode: 0o600 })
-      await chmod(this.file, 0o600)
-      if (this.checkpoint) {
-        // The checkpoint is a second copy. A failure to write it must not lose
-        // the entry the trail already holds, and `audit-verify` reports a
-        // checkpoint that fell behind.
-        await this.checkpoint.append(entry, entries).catch(() => {})
+      const previousHash = entries.length > 0 ? entries[entries.length - 1]!.hash : AUDIT_GENESIS
+      // A tail that does not parse can never verify again by appending after
+      // it. Rewrite the surviving prefix with one marker entry that records the
+      // repair, then chain the requested entry from the marker.
+      const repaired = damaged
+        ? makeEntry('audit', AUDIT_ACTIONS.trailRepaired, AUDIT_OPERATORS.engine, previousHash)
+        : undefined
+      const entry = makeEntry(input.subject, input.action, input.operator, repaired?.hash ?? previousHash)
+      const baseline = repaired ? [...entries, repaired] : entries
+      if (repaired) {
+        const rewritten = [...baseline, entry]
+        await this.rewrite(rewritten)
+        // The checkpoint is a copy, not an anchor: bring it forward only when
+        // its own prefix already matches the surviving entries. A divergent
+        // checkpoint stays as evidence for `audit-verify`.
+        if (this.checkpoint && (await this.checkpoint.compare(entries)).status === 'match') {
+          await this.checkpoint.replace(rewritten).catch(() => {})
+        }
+      } else {
+        await writeFile(this.file, `${JSON.stringify(entry)}\n`, { flag: 'a', mode: 0o600 })
+        await chmod(this.file, 0o600)
+        if (this.checkpoint) {
+          // A failure to write the checkpoint must not lose the entry the
+          // trail already holds, and `audit-verify` reports a checkpoint
+          // that fell behind.
+          await this.checkpoint.append(entry, entries).catch(() => {})
+        }
       }
-      return { entry, entries }
+      return { entry, baseline }
     })
-    if (this.anchor) await this.anchor.append(this.rootDir, entry, entries)
+    // Repair is local by design. An S3 anchor that already holds the
+    // truncated tail cannot be rewritten through this append-only client, so
+    // its comparison reports divergence until an operator resyncs it.
+    if (this.anchor) await this.anchor.append(this.rootDir, entry, baseline)
     return entry
+  }
+
+  /** Rewrite the trail from a complete entry list in one atomic rename. */
+  private async rewrite(entries: AuditEntry[]): Promise<void> {
+    const temporary = `${this.file}.${process.pid}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, entries.map(record => `${JSON.stringify(record)}\n`).join(''), { mode: 0o600 })
+      await chmod(temporary, 0o600)
+      await rename(temporary, this.file)
+      await chmod(this.file, 0o600)
+    } finally {
+      await rm(temporary, { force: true })
+    }
   }
 
   /** Every entry, in order. */
   async read(): Promise<AuditEntry[]> {
+    return (await this.readParsed()).entries
+  }
+
+  /** Parse the entries that survive a damaged tail, and report the damage. */
+  private async readParsed(): Promise<{ entries: AuditEntry[]; damaged: boolean }> {
     let raw: string
     try {
       raw = await readFile(this.file, 'utf8')
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { entries: [], damaged: false }
       throw error
     }
     const entries: AuditEntry[] = []
+    let damaged = false
     for (const line of raw.split('\n')) {
       if (!line.trim()) continue
       try {
         entries.push(JSON.parse(line) as AuditEntry)
       } catch {
         // A line that is not JSON counts as damage. `verify` reports it by name.
+        damaged = true
         break
       }
     }
-    return entries
+    return { entries, damaged }
   }
 
   /**
@@ -233,52 +281,14 @@ export class AuditTrail {
 
 }
 
-const LOCK_TIMEOUT_MS = 10_000
-const LOCK_WAIT_MS = 10
-
-function waitForLock(): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, LOCK_WAIT_MS))
-}
-
-/**
- * Run an action under an exclusive lock file.
- *
- * The lock goes away when the action finishes or throws. A lock left behind
- * by a killed process reports as a timeout, so nothing waits on it forever.
- */
-async function withLock<T>(lockPath: string, action: () => Promise<T>): Promise<T> {
-  const started = Date.now()
-  let acquired = false
-
-  while (!acquired) {
-    try {
-      const handle = await open(lockPath, 'wx', 0o600)
-      await handle.close()
-      acquired = true
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-        throw error
-      }
-      if (Date.now() - started >= LOCK_TIMEOUT_MS) {
-        throw new Error(`Timed out waiting for audit lock: ${lockPath}`)
-      }
-      await waitForLock()
-    }
-  }
-
-  try {
-    return await action()
-  } finally {
-    await rm(lockPath, { force: true })
-  }
-}
-
 /** The subject lines the engine records, so callers cannot invent them. */
 export const AUDIT_ACTIONS = {
   runStarted: 'run.started',
   runCompleted: 'run.completed',
   runFailed: 'run.failed',
   runReviewRequired: 'run.review_required',
+  /** One marker written when a damaged tail is cut and the chain continues. */
+  trailRepaired: 'trail.repaired',
   taskGrantApplied: 'run.task_grant_applied',
 } as const
 
@@ -286,6 +296,7 @@ export const AUDIT_ACTIONS = {
 export const AUDIT_OPERATORS = {
   cli: 'cli',
   agent: 'agent',
+  engine: 'engine',
 } as const
 
 /** List the audit trail files in a root, for diagnostics. */

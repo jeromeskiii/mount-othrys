@@ -13,6 +13,16 @@ export type RunStatus = 'running' | 'completed' | 'intermediate' | 'needs_review
  */
 export const REMOVE_CONCURRENCY = 8
 
+/**
+ * Record reads in flight at once.
+ *
+ * A listing used to open every record with `Promise.all`, which is fine until
+ * the directory is large: at `ulimit -n 64`, 200 records returned 52 because
+ * EMFILE landed in the same catch that tolerates a corrupt file. Eight is the
+ * same width the deletion pool measured as its best point.
+ */
+export const LIST_CONCURRENCY = 8
+
 export interface RunRecord {
   id: string
   correlationId?: string
@@ -94,11 +104,19 @@ export class FileRunJournal implements RunJournal {
     // fork as a run record and the JSON parse throws, which took down every
     // command that lists runs. The trials runner and the prose linters filter
     // the same way.
-    const records = await Promise.all(
-      entries
-        .filter(entry => entry.endsWith('.json') && !entry.startsWith('._'))
-        .map(entry => this.loadForListing(entry.slice(0, -'.json'.length))),
-    )
+    const ids = entries
+      .filter(entry => entry.endsWith('.json') && !entry.startsWith('._'))
+      .map(entry => entry.slice(0, -'.json'.length))
+    const records: Array<RunRecord | null> = new Array(ids.length).fill(null)
+    let next = 0
+    const worker = async (): Promise<void> => {
+      while (next < ids.length) {
+        const index = next
+        next += 1
+        records[index] = await this.loadForListing(ids[index]!)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(LIST_CONCURRENCY, ids.length) }, worker))
     return records
       .filter((record): record is RunRecord => record !== null)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -127,10 +145,19 @@ export class FileRunJournal implements RunJournal {
    * that are intact. `get` keeps the opposite behavior for one named id.
    */
   private async loadForListing(id: string): Promise<RunRecord | null> {
-    try {
-      return await this.load(id)
-    } catch {
-      return null
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.load(id)
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        // Descriptor exhaustion is transient: another handle closes in a
+        // moment. Retry before the corrupt-file tolerance hides the record.
+        if ((code === 'EMFILE' || code === 'ENFILE') && attempt < 2) {
+          await new Promise(wait => setTimeout(wait, 20))
+          continue
+        }
+        return null
+      }
     }
   }
 

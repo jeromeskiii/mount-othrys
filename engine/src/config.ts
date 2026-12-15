@@ -1,9 +1,7 @@
 import {
   chmodSync,
-  closeSync,
   existsSync,
   mkdirSync,
-  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -11,6 +9,7 @@ import {
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { resolve, dirname } from 'node:path'
+import { withFileLockSync } from './storage/fileLock.js'
 
 export type ThemisBackend = 'anthropic' | 'openai' | 'humanizer' | 'martllm' | 'codex'
 
@@ -81,36 +80,11 @@ const NUMERIC_KEYS = ['thinkingBudget', 'maxTokens', 'timeout'] as const
 const CONFIG_LOCK_TIMEOUT_MS = 10_000
 const CONFIG_LOCK_WAIT_MS = 10
 
-function waitForConfigLock(): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, CONFIG_LOCK_WAIT_MS)
-}
-
 function withConfigLock<T>(file: string, action: () => T): T {
-  const lock = `${file}.lock`
-  const started = Date.now()
-  let acquired = false
-
-  while (!acquired) {
-    try {
-      const descriptor = openSync(lock, 'wx', 0o600)
-      closeSync(descriptor)
-      acquired = true
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-        throw error
-      }
-      if (Date.now() - started >= CONFIG_LOCK_TIMEOUT_MS) {
-        throw new Error(`Timed out waiting for configuration lock: ${lock}`)
-      }
-      waitForConfigLock()
-    }
-  }
-
-  try {
-    return action()
-  } finally {
-    rmSync(lock, { force: true })
-  }
+  return withFileLockSync(`${file}.lock`, action, {
+    timeoutMs: CONFIG_LOCK_TIMEOUT_MS,
+    pollMs: CONFIG_LOCK_WAIT_MS,
+  })
 }
 
 function coerce(raw: unknown): Partial<EngineConfig> {

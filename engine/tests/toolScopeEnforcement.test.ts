@@ -80,10 +80,10 @@ describe('tool scope enforcement (D-3)', () => {
   })
 
   it('derives the grant from the registry, never from the request', () => {
-    const tampered: TitanInput = {
+    const tampered = {
       ...input,
-      pythonTools: ['bash', 'write', 'edit'] as never,
-    }
+      pythonTools: ["bash", "write", "edit"],
+    } as unknown as TitanInput
     const invocation = buildTitanInvocation(TITAN_REGISTRY.atlas, tampered, '/repo', {}, {})
     expect(invocation.env[ALLOWED_TOOLS_ENV_VAR]).toBe('read,list_dir')
   })

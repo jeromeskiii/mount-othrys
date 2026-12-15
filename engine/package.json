@@ -18,9 +18,9 @@
     }
   },
   "scripts": {
-    "build": "tsc && node scripts/sync-routing-table.mjs",
+    "build": "tsc && node scripts/sync-routing-table.mjs && node scripts/copy-policy.mjs",
     "clean": "rm -rf dist",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest",
     "trials": "node ../trials/runner.mjs",
     "lint": "tsc --noEmit"

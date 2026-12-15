@@ -1,4 +1,5 @@
-import { resolve as resolvePath, isAbsolute } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { dirname, isAbsolute, resolve as resolvePath, sep } from 'node:path'
 import { TitanConfig, VerificationCheck, PythonTool } from '../modes/types.js'
 import { TITAN_REGISTRY, getTitan } from '../modes/registry.js'
 
@@ -104,7 +105,18 @@ const CARGO_SAFE_FLAGS = new Set([
 const CARGO_PARAM_FLAGS = new Set(['--bench', '--bin', '--example', '--package', '--test', '-p'])
 const SAFE_IDENTIFIER = /^[a-zA-Z0-9_-]+$/
 
+function isSafeRelativeTarget(value: string): boolean {
+  if (!value || isAbsolute(value) || value.startsWith('~') || value.includes('\0')) return false
+  return !value.split(/[\\/]/).includes('..')
+}
+
 function isSafeCargoArg(arg: string, prev: string): boolean {
+  // A target directory is a write location, so it must stay relative and
+  // contained; `--target` (a triple) keeps the blanket refusal.
+  if (prev === '--target-dir') return isSafeRelativeTarget(arg)
+  if (arg === '--target-dir') return true
+  const targetDir = /^--target-dir=(.*)$/.exec(arg)
+  if (targetDir) return isSafeRelativeTarget(targetDir[1] ?? '')
   if (CARGO_PARAM_FLAGS.has(prev)) return SAFE_IDENTIFIER.test(arg)
   if (CARGO_SAFE_FLAGS.has(arg) || arg === '--' || SAFE_IDENTIFIER.test(arg)) return true
   for (const param of CARGO_PARAM_FLAGS) {
@@ -316,21 +328,70 @@ function isOutsideWorkdir(argument: string): boolean {
     || candidate.includes('/../'))
 }
 
+function containsPath(resolved: string, root: string): boolean {
+  return resolved === root || resolved.startsWith(root + sep)
+}
+
+/** Blocked system prefixes, matched on a path-segment boundary. */
+function matchesBlockedPrefix(resolved: string): string | undefined {
+  const normalized = resolved.replace(/\\/g, '/').toLowerCase()
+  for (const pattern of BLOCKED_PATH_PATTERNS) {
+    const prefix = pattern.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    if (normalized === prefix || normalized.startsWith(`${prefix}/`)) return pattern
+  }
+  return undefined
+}
+
+/**
+ * Re-check containment after resolving symbolic links.
+ *
+ * The lexical check cannot see that `workdir/escape` is a link to `/etc`. The
+ * check resolves the nearest existing ancestor, so a path that does not exist
+ * yet (a required output file) still answers where it would land.
+ */
+function canonicalWithin(resolved: string, root: string): boolean {
+  let canonicalRoot: string
+  try {
+    canonicalRoot = realpathSync(root)
+  } catch {
+    // An installation root that does not exist yet passes the lexical check.
+    return true
+  }
+  let candidate = resolved
+  for (;;) {
+    try {
+      return containsPath(realpathSync(candidate), canonicalRoot)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false
+      const parent = dirname(candidate)
+      if (parent === candidate) return false
+      candidate = parent
+    }
+  }
+}
+
 export function guardFilePath(filePath: string, workdir: string): GuardResult {
   const checks: GuardCheck[] = []
   const resolved = resolvePath(isAbsolute(filePath) ? filePath : `${workdir}/${filePath}`)
+  const resolvedWorkdir = resolvePath(workdir)
 
-  for (const pattern of BLOCKED_PATH_PATTERNS) {
-    if (resolved.startsWith(pattern) || resolved.includes(pattern)) {
-      checks.push({ name: 'path-safety', passed: false, detail: `Path outside workdir: ${resolved} matches blocked pattern: ${pattern}` })
-      return { allowed: false, checks, blockedReason: `Write blocked: path outside workdir (${pattern})` }
-    }
+  // Containment first: a legitimate workdir may itself sit under a path that
+  // resembles a blocked system prefix, such as a checkout in `/tmp/etc/proj`.
+  if (!containsPath(resolved, resolvedWorkdir)) {
+    const blocked = matchesBlockedPrefix(resolved)
+    const detail = blocked
+      ? `Path outside workdir: ${resolved} matches blocked pattern: ${blocked}`
+      : `Path outside workdir: ${resolved} (workdir: ${resolvedWorkdir})`
+    checks.push({ name: 'path-safety', passed: false, detail })
+    return { allowed: false, checks, blockedReason: `Write blocked: path outside workdir${blocked ? ` (${blocked})` : ''}` }
   }
 
-  const resolvedWorkdir = resolvePath(workdir)
-  if (!resolved.startsWith(resolvedWorkdir + '/') && resolved !== resolvedWorkdir) {
-    checks.push({ name: 'path-safety', passed: false, detail: `Path outside workdir: ${resolved} (workdir: ${resolvedWorkdir})` })
-    return { allowed: false, checks, blockedReason: `Write blocked: path outside workdir` }
+  if (!canonicalWithin(resolved, resolvedWorkdir)) {
+    checks.push({
+      name: 'path-safety', passed: false,
+      detail: `Path escapes workdir through a symbolic link: ${resolved}`,
+    })
+    return { allowed: false, checks, blockedReason: 'Write blocked: path escapes workdir through a symbolic link' }
   }
 
   checks.push({ name: 'path-safety', passed: true, detail: 'Path within workdir' })

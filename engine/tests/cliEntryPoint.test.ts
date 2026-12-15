@@ -86,21 +86,31 @@ describe('ask through the built binary', () => {
     expect(result.stderr).toContain('--verify-file')
   })
 
-  it('does not accept a directory or a symlink to a file outside the workdir as evidence', async () => {
+  it('fails a directory check and refuses a symlink that escapes the workdir', async () => {
     const outside = await mkdtemp(join(tmpdir(), 'othrys-outside-'))
     try {
       await mkdir(join(workdir, 'folder'))
       await writeFile(join(outside, 'secret.txt'), 'external')
       await symlink(join(outside, 'secret.txt'), join(workdir, 'escape.txt'))
-      const result = await cli([
+
+      const directory = await cli([
         'ask', '--dry-run', '--json', '--workdir', workdir,
-        '--verify-file', 'folder', '--verify-file', 'escape.txt', 'inspect this project',
+        '--verify-file', 'folder', 'inspect this project',
       ])
-      expect(result.code).toBe(1)
-      expect(JSON.parse(result.stdout).verification.checks).toEqual(expect.arrayContaining([
+      expect(directory.code).toBe(1)
+      expect(JSON.parse(directory.stdout).verification.checks).toContainEqual(
         expect.objectContaining({ name: 'file:folder', status: 'failed' }),
-        expect.objectContaining({ name: 'file:escape.txt', status: 'failed' }),
-      ]))
+      )
+
+      // The shared guard treats a symlink escape as invalid input, not as a
+      // check that a Titan could later satisfy by writing the file.
+      const escape = await cli([
+        'ask', '--dry-run', '--workdir', workdir,
+        '--verify-file', 'escape.txt', 'inspect this project',
+      ])
+      expect(escape.code).toBe(1)
+      expect(escape.stderr).toContain('--verify-file')
+      expect(escape.stderr).toContain('symbolic link')
     } finally {
       await rm(outside, { recursive: true, force: true })
     }
