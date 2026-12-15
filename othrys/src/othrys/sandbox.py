@@ -576,8 +576,15 @@ def _run_bwrap_isolated(
                 mount_dirs.add(parent)
     for path in sorted(mount_dirs, key=lambda item: len(item.parts)):
         bwrap_cmd.extend(["--dir", str(path)])
-    for path in read_roots:
+    # Preserve host symlink layout (for example `/lib -> /usr/lib`) instead
+    # of turning an alias into a bind-mounted directory. The dynamic loader
+    # depends on those aliases when resolving libc inside the new root.
+    real_read_roots = [path for path in read_roots if not path.is_symlink()]
+    symlink_read_roots = [path for path in read_roots if path.is_symlink()]
+    for path in real_read_roots:
         bwrap_cmd.extend(["--ro-bind", str(path), str(path)])
+    for path in symlink_read_roots:
+        bwrap_cmd.extend(["--symlink", str(path.resolve()), str(path)])
     bwrap_cmd.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"])
     if allow_network:
         # `--unshare-all` isolates the network namespace; a worker that has to

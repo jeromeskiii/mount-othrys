@@ -96,9 +96,15 @@ def test_bwrap_builds_a_restricted_root(tmp_path: Path, monkeypatch: pytest.Monk
         captured_envs.append(child_env)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
+    library = tmp_path / "library"
+    library.mkdir()
+    lib_alias = tmp_path / "lib"
+    lib_alias.symlink_to(library, target_is_directory=True)
+
     monkeypatch.setenv("LD_LIBRARY_PATH", "/host/python/lib")
     monkeypatch.setenv("LD_PRELOAD", "/host/injected.so")
     monkeypatch.setattr(sandbox.shutil, "which", fake_which)
+    monkeypatch.setattr(sandbox, "_read_roots", lambda *_args: (library, lib_alias))
     monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
 
     sandbox._run_bwrap_isolated(
@@ -113,5 +119,7 @@ def test_bwrap_builds_a_restricted_root(tmp_path: Path, monkeypatch: pytest.Monk
     assert "--tmpfs" in argv and argv[argv.index("--tmpfs") + 1] == "/"
     assert "--ro-bind" in argv
     assert str(tmp_path.resolve()) in argv
+    symlink_index = argv.index("--symlink")
+    assert argv[symlink_index + 1:symlink_index + 3] == [str(library), str(lib_alias)]
     assert "LD_LIBRARY_PATH" not in captured_envs[0]
     assert "LD_PRELOAD" not in captured_envs[0]
