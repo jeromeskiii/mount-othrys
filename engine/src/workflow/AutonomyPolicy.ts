@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TitanMode } from '../modes/types.js'
 import type { AutonomyPhase } from './runner.js'
@@ -29,13 +29,39 @@ export function autonomyAllowed(requested: AutonomyPhase, ceiling: AutonomyPhase
   return PHASE_RANK[requested] <= PHASE_RANK[ceiling]
 }
 
+/** The policy copy shipped beside the compiled output. */
+export function shippedPolicyPath(): string {
+  // Compiled code resolves from dist/workflow; tests and ts-node resolve from
+  // src/workflow, where the shipped copy sits under the engine's dist/.suit.
+  const candidates = [
+    join(import.meta.dirname, '..', '.suit', 'policy.yaml'),
+    join(import.meta.dirname, '..', '..', 'dist', '.suit', 'policy.yaml'),
+  ]
+  return candidates.find(candidate => existsSync(candidate)) ?? candidates[0]!
+}
+
+/**
+ * The declaration this installation enforces.
+ *
+ * A root that declares its own policy stays authoritative, so the declared -
+ * and enforced-boundary gate cannot be bypassed by a packaging fallback. A
+ * packed install carries only `dist/`, so the shipped copy answers when the
+ * installation root declares nothing.
+ */
+export function resolvePolicyPath(rootDir: string): string {
+  const declared = join(rootDir, '.suit', 'policy.yaml')
+  if (existsSync(declared)) return declared
+  const shipped = shippedPolicyPath()
+  return existsSync(shipped) ? shipped : declared
+}
+
 /**
  * Refuse a stale build when the installation's declared ceilings drift.
  * This parses only the narrow policy section; the full YAML parity gate
  * checks every policy field during builds and CI.
  */
 export function assertInstallationAutonomyPolicy(rootDir: string): void {
-  const lines = readFileSync(join(rootDir, '.suit', 'policy.yaml'), 'utf8').split(/\r?\n/)
+  const lines = readFileSync(resolvePolicyPath(rootDir), 'utf8').split(/\r?\n/)
   const start = lines.findIndex(line => line.trim() === 'titan_autonomy_ceiling:')
   if (start < 0) throw new Error('Installation autonomy policy is missing')
   const declared = new Map<string, AutonomyPhase>()
